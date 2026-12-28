@@ -19,7 +19,7 @@ HTML/CSS/JavaScript **sans framework ni étape de build** : scripts classiques (
 | `js/climat.js` | Open-Meteo : 20 ans d'historique → dates de gelée, température du sol ; prévisions 16 jours |
 | `js/calendrier.js` | Fenêtres de semis / plantation / récolte : semaines relatives à la dernière gelée (DG) ou première gelée (PG), décalées pour serre/tunnel/châssis |
 | `js/soleil.js` | Position du soleil, cadastre IGN (API Carto), grille d'obstacles, lancer de rayon, essences d'arbres (feuillage selon le mois) |
-| `js/terrain.js` | Import de parcelle, calcul et cache de l'ensoleillement, ombres à un instant donné, courbe et verdict par culture, carte d'aptitude case par case pour la plante choisie (`aptitude`, `aptitudeAuPoint`) |
+| `js/terrain.js` | Import de parcelle, calcul et cache de l'ensoleillement, ombres à un instant donné, courbe et verdict par culture, carte d'aptitude case par case pour la plante choisie (`aptitude`, `aptitudeAuPoint`), avis « assez de soleil ou non » par bac, pot et abri dès qu'une plante est choisie (`avisSoleil`, `blocOuPlanter` ; la carte se calcule alors toute seule, `preparerSoleil`) |
 | `css/theme.css` | Style commun au site et à l'appli : couleurs clair / sombre (`light-dark()`), polices (`polices/`, embarquées), carte météo `.ciel`, frise de l'année, champ mot de passe. Une couleur ou une police se change ici, nulle part ailleurs |
 | `css/style.css` | Mise en page du site : colonne à gauche, barre en bas sous 860 px, éditeur de plan, fenêtres, impression |
 | `js/icones.js` | `Icone(nom, taille)` : icônes Lucide (licence ISC) utilisées par le site et l'appli ; les emojis restent réservés aux plantes et à la météo |

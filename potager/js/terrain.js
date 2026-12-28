@@ -110,10 +110,12 @@
   const cleActuelle = () => Soleil.cleCalcul(origineCalcul(), App.plan().objets, App.etat.jardin);
   const aJour = () => !!(App.soleil && App.soleil.cle === cleActuelle());
 
-  async function calculerSoleil() {
-    if (calculEnCours) return;
+  // discret : sans message ni reconstruction de la page (calcul lancé tout seul quand on choisit une plante).
+  // Renvoie vrai si la carte vient d'être calculée.
+  async function calculerSoleil({ discret = false } = {}) {
+    if (calculEnCours) return false;
     const geo = origineCalcul();
-    if (!geo) { App.toast('Définis ton lieu ou ta parcelle avant de calculer l\'ensoleillement.', true); return; }
+    if (!geo) { App.toast('Définis ton lieu ou ta parcelle avant de calculer l\'ensoleillement.', true); return false; }
     calculEnCours = true;
     const barre = h('div', { class: 'progression' }, h('div', { class: 'progression-texte' }, 'Calcul de la course du soleil et des ombres…'), h('div', { class: 'progression-barre' }, h('span')));
     document.body.append(barre);
@@ -129,15 +131,21 @@
       aptitudes.clear();
       emplacements.clear();
       await U.photos.ecrire('grille:soleil', res);
+      if (discret) return true;
       App.rendre();
       App.toast(res.nbObstacles ? `Ensoleillement calculé avec ${res.nbObstacles} obstacle${res.nbObstacles > 1 ? 's' : ''}.` : "Ensoleillement calculé, mais sans aucun obstacle dessiné : tout le jardin est au plein soleil. Ajoute bâtiments, clôtures et arbres (section Ombre).");
+      return true;
     } catch (e) {
       App.toast('Calcul impossible : ' + e.message, true);
+      return false;
     } finally {
       barre.remove();
       calculEnCours = false;
     }
   }
+
+  // Au choix d'une plante : carte calculée si elle manque, ou recalculée si des obstacles ont changé.
+  const preparerSoleil = async () => (aJour() || !origineCalcul() ? false : calculerSoleil({ discret: true }));
 
   async function chargerCache() {
     try {
@@ -215,27 +223,113 @@
     return svg;
   }
 
-  function blocVerdict(p, rect, objets, annee) {
+  const heuresTxt = (v) => v.toFixed(1).replace('.', ',') + ' h';
+
+  // Verdict de soleil d'une plante posée dans un rectangle du plan (rect.pid = la plante), abri compris.
+  function verdictDe(p, rect, objets, annee) {
     if (!App.soleil) return null;
     const occ = App.occupation(rect, objets, annee);
     if (!occ) return null;
     const men = Soleil.mensuel(App.soleil, rect);
-    const decal = App.decalage(rect, objets);
-    const segs = Calendrier.fenetres(p, App.ctx, annee, decal);
-    const v = Soleil.verdict(p, men, occ, segs);
+    const v = Soleil.verdict(p, men, occ, Calendrier.fenetres(p, App.ctx, annee, App.decalage(rect, objets)));
+    return v && { ...v, men, occ };
+  }
+
+  function blocVerdict(p, rect, objets, annee) {
+    const v = verdictDe(p, rect, objets, annee);
     if (!v) return null;
+    const { men, occ } = v;
     const txt = {
       ok: [Icone('ok', 16), ` Assez de soleil : ${v.moyenne.toFixed(1).replace('.', ',')} h/jour en moyenne pendant ${v.crit.texte} (besoin ${v.besoin} h).`],
       juste: `🟠 Juste : ${v.moyenne.toFixed(1).replace('.', ',')} h/jour pendant ${v.crit.texte} pour un besoin de ${v.besoin} h. Ça poussera, avec une récolte plus faible.`,
       insuffisant: [Icone('alerte', 16), ` Pas assez de soleil : ${v.moyenne.toFixed(1).replace('.', ',')} h/jour pendant ${v.crit.texte} pour un besoin de ${v.besoin} h.`],
     }[v.niveau];
-    const faibles = v.faibles.length && v.niveau !== 'ok' ? ` Semaines trop sombres : ${fmtDate(v.faibles[0].date)} → ${fmtDate(v.faibles[v.faibles.length - 1].date)}.` : '';
+    const faibles = v.faibles.length && v.niveau !== 'ok' ? ` Semaines trop sombres : ${fmtDate(v.faibles[0].date)} → ${fmtDate(v.faibles[v.faibles.length - 1].date).replace(/\.$/, '')}.` : '';
     return h('div', { class: 'bloc-soleil' },
       h('h4', {}, [Icone('soleil', 16), ' Ensoleillement']),
       courbeCulture(p, men, occ, v),
       h('p', { class: 'verdict verdict-' + v.niveau }, txt, faibles),
       v.trop ? h('p', { class: 'note' }, 'Un peu d\'ombre l\'après-midi en plein été lui éviterait de monter en graines.') : null,
       !aJour() ? h('p', { class: 'note' }, 'Carte à recalculer (obstacles modifiés).') : null);
+  }
+
+  // ---------- Où mettre une plante : avis donné dès qu'on la choisit ----------
+  const CONTENANTS = { bac: 'Bac', pot: 'Pot', serre: 'Serre', tunnel: 'Tunnel', chassis: 'Châssis' };
+  // Verdict dans chaque bac, pot et abri du plan, du plus au moins ensoleillé.
+  function lieuxPour(p, annee) {
+    const objs = App.plan().objets, tous = objs.filter((o) => CONTENANTS[o.t]);
+    const nomDe = (o) => o.nom || CONTENANTS[o.t];
+    return tous.map((o) => {
+      const memes = tous.filter((x) => nomDe(x) === nomDe(o));
+      const v = verdictDe(p, { x: o.x, y: o.y, w: o.w, h: o.h, rot: o.rot, t: 'plante', pid: p.id }, objs, annee);
+      return v && { o, nom: nomDe(o) + (memes.length > 1 ? ` ${memes.indexOf(o) + 1}` : ''), niveau: v.niveau, heures: v.moyenne };
+    }).filter(Boolean).sort((a, b) => ORDRE_NIVEAU[a.niveau] - ORDRE_NIVEAU[b.niveau] || b.heures - a.heures);
+  }
+  const ORDRE_NIVEAU = { ok: 0, juste: 1, insuffisant: 2 };
+
+  // Part du terrain (hors obstacles et hors parcelle) où la plante a assez de soleil, de 0 à 1.
+  function partTerrain(p, annee) {
+    const a = aptitude(p, annee);
+    const obstacles = App.plan().objets.filter((o) => Soleil.OBSTACLES[o.t]), anneaux = contoursLocaux(App.etat.geo);
+    let libres = 0, bons = 0;
+    for (let k = 0; k < a.heures.length; k++) {
+      const x = ((k % a.nx) + 0.5) * a.pas, y = (Math.floor(k / a.nx) + 0.5) * a.pas;
+      if (obstacles.some((o) => G.dedans([x, y], o)) || (anneaux.length && !anneaux.some((r) => Soleil.dansPolygone(x, y, r)))) continue;
+      libres++;
+      if (a.heures[k] >= a.besoin) bons++;
+    }
+    return libres ? bons / libres : 0;
+  }
+  const pourcent = (part) => (part >= 0.995 ? 'tout le terrain' : part < 0.01 ? 'moins de 1 % du terrain' : `environ ${Math.round(part * 100)} % du terrain`);
+
+  // La réponse en une phrase : { niveau, texte, lieux, part }, ou null sans carte de soleil.
+  function avisSoleil(p, annee) {
+    if (!App.soleil) return null;
+    const lieux = lieuxPour(p, annee), part = partTerrain(p, annee);
+    const noms = (n) => lieux.filter((l) => l.niveau === n).map((l) => l.nom);
+    const liste = (l) => l.slice(0, 4).join(', ') + (l.length > 4 ? ` et ${l.length - 4} autre${l.length > 5 ? 's' : ''}` : '');
+    if (!lieux.length) {
+      return part > 0 ? { niveau: 'ok', texte: `assez de soleil sur ${pourcent(part)}.`, lieux, part }
+        : { niveau: 'insuffisant', texte: `aucun endroit du terrain ne lui donne ses ${p.soleil} h de soleil.`, lieux, part };
+    }
+    const ok = noms('ok'), juste = noms('juste'), non = noms('insuffisant'), mieux = lieux[0];
+    if (ok.length === lieux.length) return { niveau: 'ok', texte: ok.length > 1 ? `assez de soleil dans tes ${ok.length} emplacements.` : `assez de soleil dans ton emplacement (${ok[0]}).`, lieux, part };
+    if (ok.length) {
+      return { niveau: 'ok', lieux, part, court: `assez de soleil dans ${ok.length} emplacement${ok.length > 1 ? 's' : ''} sur ${lieux.length}.`, texte: `assez de soleil dans : ${liste(ok)}.` + (juste.length ? ` Un peu juste : ${liste(juste)}.` : '') + (non.length ? ` Pas assez : ${liste(non)}.` : '') };
+    }
+    const auMieux = `au mieux ${mieux.nom}, ${heuresTxt(mieux.heures)} par jour pour ${p.soleil} h conseillées.`;
+    return { niveau: mieux.niveau, lieux, part, texte: (mieux.niveau === 'juste' ? 'soleil un peu juste, ' : 'pas assez de soleil dans tes emplacements, ') + auMieux };
+  }
+
+  // Meilleur niveau parmi les bacs, pots et abris, pour signaler dans la liste les plantes qui manqueraient de soleil.
+  const niveauxPlantes = new Map();
+  function niveauxListe(plantes, annee) {
+    const objs = App.plan().objets;
+    if (!App.soleil || !objs.some((o) => CONTENANTS[o.t])) return () => null;
+    const base = `${App.soleil.calcule}:${annee}:${App.etat.risque}:` + JSON.stringify(objs.filter((o) => CONTENANTS[o.t]).map((o) => [o.t, o.x, o.y, o.w, o.h, o.rot || 0]));
+    if (niveauxPlantes.base !== base) { niveauxPlantes.clear(); niveauxPlantes.base = base; }
+    return (p) => {
+      const cle = p.perso ? p.id + JSON.stringify(p.dates) : p.id;
+      if (!niveauxPlantes.has(cle)) niveauxPlantes.set(cle, (lieuxPour(p, annee)[0] || {}).niveau || null);
+      return niveauxPlantes.get(cle);
+    };
+  }
+
+  const sansObstacle = () => !App.plan().objets.some((o) => Soleil.OBSTACLES[o.t]);
+  const NIVEAU_TXT = { ok: 'assez', juste: 'un peu juste', insuffisant: 'pas assez' };
+  // Bloc « Aura-t-elle assez de soleil ? » (panneau du plan et fiche de culture).
+  function blocOuPlanter(p, annee) {
+    const avis = avisSoleil(p, annee);
+    if (!avis) return null;
+    const MAX = 12, phrase = avis.court || avis.texte;
+    return h('div', { class: 'bloc-soleil' },
+      h('h4', {}, [Icone('soleil', 16), ' Aura-t-elle assez de soleil ?']),
+      h('p', { class: 'verdict verdict-' + avis.niveau }, avis.niveau === 'ok' ? Icone('ok', 16) : Icone('alerte', 16), ' ' + phrase[0].toUpperCase() + phrase.slice(1)),
+      avis.lieux.length ? h('ul', { class: 'liste-soleil' }, avis.lieux.slice(0, MAX).map((l) => h('li', {},
+        h('span', {}, l.nom), h('span', { class: 'heures' }, heuresTxt(l.heures)), h('span', { class: 'niveau soleil-' + l.niveau }, l.niveau !== 'ok' && l.heures >= p.soleil ? 'juste par moments' : NIVEAU_TXT[l.niveau])))) : null,
+      avis.lieux.length > MAX ? h('p', { class: 'note' }, `Et ${avis.lieux.length - MAX} autres, moins ensoleillés.`) : null,
+      h('p', { class: 'note' }, `Il lui faut environ ${p.soleil} h de soleil direct par jour, par temps clair.`, avis.lieux.length ? ` En pleine terre : assez sur ${pourcent(avis.part)}.` : ''),
+      sansObstacle() ? h('p', { class: 'verdict verdict-juste' }, "Aucun bâtiment, mur, haie ou arbre n'est dessiné : l'app croit que tout est en plein soleil. Dessine-les (section Ombre) pour une vraie réponse.") : null);
   }
 
   // ---------- Aptitude d'un endroit pour une plante, ou pour un abri à semis ----------
@@ -371,6 +465,7 @@
   }
 
   window.Terrain = {
-    origineCalcul, instant, contoursLocaux, modalParcelle, calculerSoleil, chargerCache, aJour, image, legende, couleur, blocVerdict, courbeCulture,
+    origineCalcul, instant, contoursLocaux, modalParcelle, calculerSoleil, preparerSoleil, chargerCache, aJour, image, legende, couleur, verdictDe, blocVerdict, courbeCulture,
+    avisSoleil, niveauxListe, blocOuPlanter,
     aptitude, aptitudeAuPoint, legendeAptitude, meilleurEmplacement, soleilSemis, SEMIS };
 })();

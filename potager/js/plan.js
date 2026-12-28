@@ -34,7 +34,7 @@
     // Panneau de droite replié quand rien n'est sélectionné (préférence de cet appareil).
     panneauMasque: U.stock.lire('plan:panneauMasque', false),
   };
-  let svg, groupe, panneau, palette, survol, geste = null;
+  let svg, groupe, panneau, palette, survol, marqueSoleil, geste = null;
 
   // Orientation de la vue en degrés, sens horaire (0 = nord en haut). Enregistrée avec le potager.
   const angleVue = () => App.etat.orientation || 0;
@@ -74,7 +74,7 @@
           ed.soleil = !ed.soleil;
           if (!ed.soleil) arreterLecture();
           App.rendre();
-        } }, [Icone('soleil', 16), ' Soleil'], App.soleil && !Terrain.aJour() ? ' ⟳' : ''),
+        } }, [Icone('soleil', 16), ' Soleil'], marqueSoleil = h('span', {}, App.soleil && !Terrain.aJour() ? ' ⟳' : '')),
       h('label', { class: 'champ-ligne' }, 'Fond ',
         h('select', { 'aria-label': 'Fond de plan', onchange: (e) => {
           App.etat.fond = { ...(App.etat.fond || { opacite: 0.85 }), type: e.target.value };
@@ -118,14 +118,14 @@
     rendrePanneau();
     setTimeout(() => { if (!ed.vue) ajuster(); else dessiner(); }, 0);
     if (!plan.objets.length && !ed.vuDemarrage) ed.vuDemarrage = true;
-    return h('div', { class: 'plan' }, titrePrint, barre, h('div', { class: 'plan-corps' + (ed.panneauMasque && !ed.sel ? ' sans-panneau' : '') }, palette, zone, panneau));
+    return h('div', { class: 'plan' }, titrePrint, barre, h('div', { class: 'plan-corps' + (ed.panneauMasque && !ed.sel && !planteChoisie() ? ' sans-panneau' : '') }, palette, zone, panneau));
   };
 
   // Ce qui colore le terrain selon le soleil : la plante choisie dans la palette, ou 'semis' quand on pose
   // une serre, un tunnel ou un châssis (soleil du printemps pour les semis). Seulement si l'ensoleillement est calculé.
   const cibleSoleil = () => (!App.soleil || ed.heure != null ? null
     : ed.outil === 'plante' ? PLANTES_PAR_ID[ed.pid] : Calendrier.ABRIS[ed.outil] ? 'semis' : null);
-  const planteAuSoleil = () => (ed.outil === 'plante' ? cibleSoleil() : null);
+  const planteChoisie = () => (ed.outil === 'plante' ? PLANTES_PAR_ID[ed.pid] : null);
   // Meilleur endroit pour l'abri en cours de pose, à sa taille par défaut.
   const emplacementAbri = () => (cibleSoleil() === 'semis' ? Terrain.meilleurEmplacement(STRUCTURES[ed.outil].w, STRUCTURES[ed.outil].h, App.etat.annee) : null);
   function poserAuMeilleurEndroit() {
@@ -143,12 +143,16 @@
   const contenuAide = () => [aideOutil(),
     emplacementAbri() ? h('button', { class: 'bouton petit primaire', style: { pointerEvents: 'auto', marginLeft: '0.5em' }, onclick: poserAuMeilleurEndroit }, [Icone('lieu', 16), ' Le poser au meilleur endroit']) : null,
     cibleSoleil() ? Terrain.legendeAptitude(cibleSoleil()) : null].filter(Boolean);
+  // La famille de la plante a-t-elle poussé ici ces 3 dernières années (zones hachurées sur le plan) ?
+  const famillePassee = (p) => !p.per && p.cat !== 'engrais' && [1, 2, 3].some((n) => ((App.etat.plans[App.etat.annee - n] || {}).objets || [])
+    .some((o) => { const q = o.t === 'plante' && PLANTES_PAR_ID[o.pid]; return q && !q.per && q.fam === p.fam; }));
   function aideOutil() {
     if (ed.outil === 'plante') {
       const p = PLANTES_PAR_ID[ed.pid];
-      return `${p.ic} ${p.n} : clique pour un plant, ou trace un rectangle pour une zone (Maj enfoncée pour en poser plusieurs à la suite). ` +
-        (App.soleil ? 'Passe la souris pour le soleil à chaque endroit. ' : 'Calcule l\'ensoleillement (bouton Soleil) pour voir où elle sera bien exposée. ') +
-        'Zones rouges hachurées = même famille ces 3 dernières années. Échap pour arrêter.';
+      const avis = Terrain.avisSoleil(p, App.etat.annee), tactile = matchMedia('(pointer: coarse)').matches;
+      return `${p.ic || '🌱'} ${p.n} : ${avis ? `${SIGNE[avis.niveau]} ${avis.texte} ` : ''}${tactile ? 'Touche le plan pour un plant, ou glisse le doigt pour une zone. ' : 'Clique pour un plant, ou trace un rectangle pour une zone (Maj enfoncée pour en poser plusieurs à la suite). '}` +
+        (avis || Terrain.origineCalcul() ? '' : 'Indique ton lieu dans les Réglages pour savoir où elle aura assez de soleil. ') +
+        (famillePassee(p) ? 'Zones rouges hachurées = même famille ces 3 dernières années. ' : '') + (tactile ? '' : 'Échap pour arrêter.');
     }
     if (Calendrier.ABRIS[ed.outil]) return `Trace un rectangle (ou clique) pour ajouter : ${STRUCTURES[ed.outil].n}. ` +
       (App.soleil ? 'Pour des semis : en rouge, les endroits qui manquent de soleil au printemps (mi-février → fin avril) ; le cadre doré montre le meilleur endroit à cette taille.' : 'Calcule l\'ensoleillement (bouton Soleil) pour savoir où le placer.');
@@ -199,6 +203,7 @@
     rendreListePlantes(liste, enStock);
   }
 
+  const MANQUE = { juste: ['soleil juste', 'Soleil un peu juste, même dans ton emplacement le mieux exposé'], insuffisant: ["trop d'ombre", "Pas assez de soleil, même dans ton emplacement le mieux exposé"] };
   function rendreListePlantes(liste, enStock) {
     const conteneur = palette.querySelector('#liste-plantes');
     if (!liste) {
@@ -207,10 +212,11 @@
       liste = PLANTES.filter((p) => (ed.cat === 'tous' || p.cat === ed.cat) && (!ed.mesGraines || enStock.has(p.id)) &&
         (!q || normaliser(p.n + ' ' + (p.al || []).join(' ')).includes(q)));
     }
-    // Pour la plante choisie : compagnons du plan mis en avant.
+    const niveauDe = Terrain.niveauxListe(liste, App.etat.annee);
+    const manque = (p) => { const m = MANQUE[niveauDe(p)]; return m ? h('span', { class: 'niveau soleil-' + niveauDe(p), title: m[1] }, m[0]) : null; };
     conteneur.replaceChildren(...(liste.length ? liste.map((p) =>
       h('button', { class: 'item-plante' + (ed.outil === 'plante' && ed.pid === p.id ? ' actif' : ''), onclick: () => choisirOutil('plante', p.id) },
-        App.icone(p), h('span', { class: 'item-nom' }, p.n),
+        App.icone(p), h('span', { class: 'item-nom' }, p.n), manque(p),
         enStock.has(p.id) ? h('span', { class: 'badge', title: 'Dans mes graines' }, '🌰') : null))
       : [h('p', { class: 'vide' }, ed.mesGraines ? "Aucune de tes graines ne correspond. Ajoute-les dans l'onglet Mes graines." : 'Aucune plante trouvée.')]));
   }
@@ -218,11 +224,19 @@
   function choisirOutil(outil, pid = null) {
     ed.outil = outil; ed.pid = pid; ed.enSerie = false;
     if (outil !== 'select') ed.sel = null;
-    rendrePalette(); rendrePanneau(); dessiner();
-    const aide = svg.parentNode && svg.parentNode.querySelector('.aide-plan');
-    if (aide) aide.replaceChildren(...contenuAide());
+    rendrePalette(); rendrePanneau(); dessiner(); majAide();
     if (survol) survol.hidden = true;
     svg.style.cursor = outil === 'select' ? 'default' : 'crosshair';
+    // Le soleil se calcule tout seul, pour dire tout de suite si la plante choisie en aura assez.
+    if (outil === 'plante') Terrain.preparerSoleil().then((nouveau) => {
+      if (!nouveau || App.vue !== 'plan') return;
+      marqueSoleil.textContent = '';
+      rendreListePlantes(); rendrePanneau(); dessiner(); majAide();
+    });
+  }
+  function majAide() {
+    const aide = svg.parentNode && svg.parentNode.querySelector('.aide-plan');
+    if (aide) aide.replaceChildren(...contenuAide());
   }
 
   // ---------- Dessin ----------
@@ -410,11 +424,16 @@
         const v = verdictZone(r);
         const txt = ed.outil === 'plante'
           ? `${Math.round(r.w * 100)} × ${Math.round(r.h * 100)} cm · ${App.nbPlants({ pid: ed.pid, w: r.w, h: r.h })} plants` +
-            (v ? ` · ${{ ok: '✅', juste: '🟠', insuffisant: '⚠️' }[v.niveau]} ${v.moyenne.toFixed(1).replace('.', ',')} h de soleil` : '')
+            (v ? ` · ${texteSoleil(v)}` : '')
           : `${Math.round(r.w * 100)} × ${Math.round(r.h * 100)} cm` + (cibleSoleil() === 'semis' ? texteSemis(Terrain.soleilSemis(r, App.etat.annee)) : '');
         gt.append(S('text', { x: r.x + r.w / 2, y: r.y - fs(6), 'font-size': fs(12), 'text-anchor': 'middle', class: 'cote', 'stroke-width': fs(3) }, txt));
       }
       els.push(gt);
+    }
+    // Plante qu'on déplace : son soleil à l'endroit où elle se trouve.
+    if (geste && geste.type === 'deplace' && geste.bouge && geste.o.t === 'plante') {
+      const o = geste.o, v = PLANTES_PAR_ID[o.pid] && Terrain.verdictDe(PLANTES_PAR_ID[o.pid], o, objets(), App.etat.annee), b = G.boite(o);
+      if (v) els.push(S('text', { x: b.x + b.w / 2, y: b.y - fs(12), 'font-size': fs(13), 'text-anchor': 'middle', class: 'cote', 'stroke-width': fs(3), 'pointer-events': 'none' }, texteSoleil(v)));
     }
     groupe.replaceChildren(...els);
     // Vue pivotée : chaque texte est tourné en sens inverse autour de son centre pour rester lisible.
@@ -429,11 +448,19 @@
   }
 
   function verdictZone(r) {
-    const p = planteAuSoleil();
-    if (!p) return null;
-    const zoneP = { ...r, t: 'plante', pid: p.id };
-    const occ = App.occupation(zoneP, objets(), App.etat.annee);
-    return occ ? Soleil.verdict(p, Soleil.mensuel(App.soleil, r), occ, Calendrier.fenetres(p, App.ctx, App.etat.annee, App.decalage(zoneP, objets()))) : null;
+    const p = planteChoisie();
+    return p ? Terrain.verdictDe(p, { ...r, t: 'plante', pid: p.id }, objets(), App.etat.annee) : null;
+  }
+  const SIGNE = { ok: '✅', juste: '🟠', insuffisant: '⚠️' };
+  const texteSoleil = (v) => `${SIGNE[v.niveau]} ${v.moyenne.toFixed(1).replace('.', ',')} h de soleil`;
+
+  // Juste après la pose : assez de soleil ou non, et le meilleur emplacement si ce n'est pas le cas.
+  function annoncerSoleil(o) {
+    const p = PLANTES_PAR_ID[o.pid], v = Terrain.verdictDe(p, o, objets(), App.etat.annee);
+    if (!v || (ed.enSerie && v.niveau === 'ok')) return;
+    const chiffres = `${v.moyenne.toFixed(1).replace('.', ',')} h par jour, besoin ${v.besoin} h${v.niveau !== 'ok' && v.moyenne >= v.besoin ? ', mais trop peu certaines semaines' : ''}`;
+    const mieux = v.niveau === 'ok' ? null : Terrain.avisSoleil(p, App.etat.annee).lieux.find((l) => l.niveau === 'ok' && !G.dedans(G.centre(o), l.o));
+    App.toast(`${p.n} : ${{ ok: 'assez de soleil ici', juste: 'soleil un peu juste ici', insuffisant: 'pas assez de soleil ici' }[v.niveau]} (${chiffres}).` + (mieux ? ` Mieux : ${mieux.nom}.` : ''));
   }
 
   const niveauSemis = (v) => (v >= Terrain.SEMIS.soleil ? 'ok' : v >= Terrain.SEMIS.soleil - 1.5 ? 'juste' : 'insuffisant');
@@ -676,8 +703,8 @@
       if (!ed.enSerie) { ed.outil = 'select'; ed.pid = null; rendrePalette(); svg.style.cursor = 'default'; }
       enregistrer();
       rendrePanneau();
-      const aide = svg.parentNode.querySelector('.aide-plan');
-      if (aide) aide.replaceChildren(...contenuAide());
+      majAide();
+      if (o.t === 'plante') annoncerSoleil(o);
     } else if (g.type === 'deplace' || g.type === 'taille' || g.type === 'rotation') {
       if (g.type !== 'deplace' || g.bouge) { enregistrer(); rendrePanneau(); }
     }
@@ -844,11 +871,21 @@
   function rendrePanneau() {
     if (!panneau) return;
     const o = ed.sel && trouver(ed.sel);
-    // Panneau replié (bouton « Infos ») : il ne s'ouvre que pour l'objet sélectionné.
-    const masque = ed.panneauMasque && !o;
+    const choix = o ? null : planteChoisie();
+    // Panneau replié (bouton « Infos ») : il ne s'ouvre que pour l'objet sélectionné ou la plante choisie.
+    const masque = ed.panneauMasque && !o && !choix;
     if (panneau.parentNode) panneau.parentNode.classList.toggle('sans-panneau', masque);
     if (masque) { panneau.replaceChildren(); return; }
-    panneau.replaceChildren(o ? (o.t === 'plante' ? panneauPlante(o) : panneauStructure(o)) : panneauResume());
+    panneau.replaceChildren(o ? (o.t === 'plante' ? panneauPlante(o) : panneauStructure(o)) : choix ? panneauChoix(choix) : panneauResume());
+  }
+
+  // Plante choisie dans la liste, pas encore posée : où aura-t-elle assez de soleil ?
+  function panneauChoix(p) {
+    return h('div', {},
+      h('div', { class: 'titre-plante' }, App.icone(p, '1.8em'), h('div', {}, h('h3', {}, p.n), h('div', { class: 'latin' }, p.l))),
+      h('button', { class: 'lien', onclick: () => Vues.fichePlante(p.id) }, 'Voir la fiche complète →'),
+      Terrain.blocOuPlanter(p, App.etat.annee) || h('p', { class: 'note' }, [Icone('soleil', 16), Terrain.origineCalcul()
+        ? ' Calcul du soleil en cours…' : ' Indique ton lieu dans les Réglages, ou importe ta parcelle, pour savoir où elle aura assez de soleil.']));
   }
 
   const champDim = (o, cle, label) => h('label', { class: 'champ' }, label,
@@ -928,6 +965,7 @@
           h('option', { value: 'bloc', selected: o.mode !== 'rangs' }, `En carré (${p.esp[0]} cm entre plants)`),
           h('option', { value: 'rangs', selected: o.mode === 'rangs' }, `En rangs (${p.esp[0]} cm × ${p.esp[1]} cm)`))),
       h('p', { class: 'grand-chiffre' }, `${App.nbPlants(o)} plant${App.nbPlants(o) > 1 ? 's' : ''}`),
+      Terrain.blocVerdict(p, o, objs, App.etat.annee) || (App.soleil ? null : h('p', { class: 'note' }, [Icone('soleil', 16), ' Calcule l\'ensoleillement (bouton Soleil) pour savoir si cet endroit convient.'])),
       graines.length
         ? h('label', { class: 'champ' }, 'Graines utilisées',
           h('select', { onchange: (e) => { o.graineId = e.target.value || undefined; enregistrer(); } },
@@ -943,7 +981,6 @@
         h('input', { type: 'date', value: o.debut || '', onchange: (e) => { o.debut = e.target.value || undefined; enregistrer(); rendrePanneau(); dessiner(); } })),
       occ && !occ.vivace ? h('p', { class: 'note' }, `Occupe la place du ${fmtDate(occ.debut)} au ${fmtDate(occ.fin)}${occ.fin.getFullYear() !== occ.debut.getFullYear() ? ' ' + occ.fin.getFullYear() : ''} ; ensuite, elle est libre pour une autre culture (succession).`) : null,
       o.raison ? h('div', { class: 'raison-auto' }, h('strong', {}, [Icone('baguette', 16), ' Placé ici car : ']), o.raison) : null,
-      Terrain.blocVerdict(p, o, objs, App.etat.annee) || (App.soleil ? null : h('p', { class: 'note' }, [Icone('soleil', 16), ' Calcule l\'ensoleillement (bouton Soleil) pour savoir si cet endroit convient.'])),
 
       rotation.length ? h('div', { class: 'alerte' }, h('strong', {}, [Icone('alerte', 16), ' Rotation : ']),
         `${FAMILLES[p.fam].n.split(' (')[0]} déjà cultivées ici en `,
