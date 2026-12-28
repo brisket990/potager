@@ -1,5 +1,7 @@
-# Copies du code du site (voir preparer.mjs)
+# Copies du code, du thème et des polices du site (voir preparer.mjs)
 www/js/commun/
+www/css/theme.css
+www/polices/
 node_modules/
 # APK fabriqués par construire.ps1
 apk/

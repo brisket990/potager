@@ -15,7 +15,7 @@ L'appli (téléphone et tablette Android) sert **au quotidien, au jardin** : le 
 
 ## Comment on la fabrique
 
-- **Capacitor** : une coquille Android officielle autour d'une page web embarquée dans l'appli. On garde le même langage et surtout **le même code** que le site pour les plantes, le calendrier, le climat et la synchronisation (`potager/js/plantes.js`, `calendrier.js`, `climat.js`, `util.js`, `app.js`, `synchro.js`) : une date de semis calculée est la même partout.
+- **Capacitor** : une coquille Android officielle autour d'une page web embarquée dans l'appli. On garde le même langage et surtout **le même code** que le site pour les plantes, le calendrier, le climat et la synchronisation (`potager/js/plantes.js`, `calendrier.js`, `climat.js`, `util.js`, `app.js`, `synchro.js`, `jardin.js`, `icones.js`) et le même style (`css/theme.css`, polices) : une date de semis calculée est la même partout.
 - Les écrans, eux, sont nouveaux et pensés pour le doigt : gros boutons, une colonne sur téléphone, deux sur tablette, navigation par onglets en bas.
 - Même compte et même potager que le site (PocketBase `https://pb.xothiques.duckdns.org`), avec la copie locale hors ligne déjà gérée par `synchro.js` : l'appli marche au fond du jardin sans réseau, et envoie les ajouts au retour du réseau.
 - Pas de framework ni d'étape de build lourde, comme le site : un petit script copie les fichiers communs de `potager/js` dans l'appli avant chaque construction.
@@ -29,7 +29,9 @@ appli/
   capacitor.config.json
   www/                 la page de l'appli
     index.html
-    css/appli.css
+    css/theme.css      copié depuis potager/css (couleurs et polices, ne pas modifier ici)
+    css/appli.css      mise en page de l'appli
+    polices/           copiées depuis potager/polices
     js/commun/         copiés depuis potager/js (ne pas modifier ici)
     js/ecrans.js       écrans de l'appli
   android/             projet Android généré par Capacitor
@@ -41,6 +43,7 @@ appli/
    - Météo du jour et des 7 jours, alertes en cours (gel, chaleur, manque d'eau), comme le Jardinier les calcule.
    - À faire maintenant : semer, planter, **récolter** (zones du plan dont la récolte a commencé), avec un bouton **✓ Fait** qui note l'action au journal.
    - Graines à semer en ce moment.
+   - L'année au jardin : la frise des températures, avec les gelées et la date du jour.
 2. **Plan** (lecture)
    - Le plan dessiné sur l'ordinateur, orienté comme sur le site ; on zoome et on se déplace avec les doigts.
    - Un appui sur une zone : la plante, la variété, le nombre de plants et leur espacement, depuis quand elle est en place, quand la récolter.
@@ -48,7 +51,8 @@ appli/
 3. **Graines** : le stock, une recherche, ce qui se sème maintenant, la validité des sachets.
 4. **Journal** : les dernières entrées, et l'ajout rapide : récolte (plante, poids), observation, **photo prise avec l'appareil** ; « par Hugo » ou « par Angélique » selon le compte connecté (sur la tablette partagée, on choisit qui note).
 5. **Plantes** : les fiches de culture (lecture), plantes perso comprises.
-6. **Compte** : connexion (même e-mail et mot de passe que sur le site), potager choisi, état de la synchronisation.
+6. **Achats** (sous Plus) : la liste à cocher en magasin, et ce qui est déjà en stock.
+7. **Compte** : connexion (même e-mail et mot de passe que sur le site), « Mot de passe oublié ? » (le lien reçu par e-mail s'ouvre sur le site), potager choisi, état de la synchronisation.
 
 Pas dans l'appli : modifier le plan, l'arrangement automatique, la parcelle, l'ensoleillement.
 
@@ -67,7 +71,7 @@ Pas dans l'appli : modifier le plan, l'arrangement automatique, la parcelle, l'e
 
 ## Étapes
 
-1. ✅ **Maquette** (novembre 2026) : `appli/www` (`index.html`, `css/appli.css`, `js/icones.js`, `js/ecrans.js`), testée dans le navigateur en taille téléphone (375 × 812) et tablette paysage (1280 × 800), thème clair et sombre. Pour l'essayer :
+1. ✅ **Maquette** (novembre 2026) : `appli/www` (`index.html`, `css/appli.css`, `js/ecrans.js`), style refait en décembre 2026 avec celui du site, testée dans le navigateur en taille téléphone (375 × 812) et tablette paysage (1280 × 800), thème clair et sombre. Pour l'essayer :
    ```bash
    node appli/preparer.mjs
    npx -y http-server appli/www -p 8660 -c-1 -s

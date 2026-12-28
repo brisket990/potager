@@ -1,22 +1,15 @@
-/* Écrans de l'appli Android : Aujourd'hui, Plan (lecture), Graines, Journal, Plantes, Compte.
- * Les données, le calendrier et la synchronisation viennent du code du site (js/commun) :
+/* Écrans de l'appli Android : Aujourd'hui, Plan (lecture), Graines, Journal, Achats, Plantes, Compte.
+ * Les données, le calendrier, les tâches et la synchronisation viennent du code du site (js/commun) :
  * ici, seulement l'affichage pour le doigt et quelques gestes rapides qui écrivent au journal. */
 (function () {
   const { h, fmtDate, fmtDateLongue, ajouterJours, aujourdhui, isoDate, lireIso, normaliser, uid, MOIS_LONGS, stock } = U;
+  const { JOURNAL, UNITES, nombre, typeJournal, taches, tacheFaite, quand, statutSemis } = Jardin;
   const PP = () => PLANTES_PAR_ID;
   const I = (nom, t) => Icone(nom, t);
   const S = (t, a, ...e) => h('svg:' + t, a, ...e);
-  const nombre = (v, d = 1) => (+v.toFixed(d)).toString().replace('.', ',');
 
   const ONGLETS = [['aujourdhui', "Aujourd'hui", 'aujourdhui'], ['plan', 'Plan', 'plan'], ['graines', 'Graines', 'graines'], ['journal', 'Journal', 'journal'], ['plus', 'Plus', 'menu']];
-  const ECRANS = new Set(['aujourdhui', 'plan', 'graines', 'journal', 'plus', 'plantes', 'compte']);
-  const SEMIS = new Set(['si', 'sd', 'sa']);
-  const TYPE_JOURNAL = { si: 'semis', sd: 'semis', sa: 'semis', pl: 'plantation', rec: 'recolte' };
-  const JOURNAL = {
-    recolte: ['🧺', 'Récolte'], semis: ['🌱', 'Semis'], plantation: ['🪴', 'Plantation'], arrosage: ['💧', 'Arrosage'],
-    observation: ['👀', 'Observation'], probleme: ['🐛', 'Problème'], traitement: ['🧴', 'Traitement'], tache: ['✔️', 'Tâche faite'],
-  };
-  const UNITES = ['kg', 'g', 'pièces', 'bottes'];
+  const ECRANS = new Set(['aujourdhui', 'plan', 'graines', 'journal', 'plus', 'achats', 'plantes', 'compte']);
   const NOMS_STRUCTURES = { bac: 'Bac', pot: 'Pot', allee: 'Allée', serre: 'Serre', tunnel: 'Tunnel', chassis: 'Châssis', treillis: 'Treillis', compost: 'Compost', eau: "Récupérateur d'eau", arbre: 'Arbre', haie: 'Haie', mur: 'Mur', cloture: 'Clôture', batiment: 'Bâtiment' };
 
   // État de l'appli sur cet appareil (non partagé).
@@ -34,77 +27,7 @@
   const quiNote = () => (A.partage ? A.qui : Synchro.prenom()) || '';
   const aDesDonnees = () => { const e = App.etat; return !!(e.lieu || e.graines.length || e.journal.length || Object.values(e.plans).some((p) => p.objets.length)); };
 
-  function statutSemis(p, g) {
-    const ajd = aujourdhui(), fin = ajouterJours(ajd, 365);
-    const segs = (g && g.periodes && g.periodes.length
-      ? App.periodesGraine(g, ajd, fin).filter((s) => s.type !== 'rec')
-      : Calendrier.actions(p, App.ctx, ajd, fin).filter((s) => SEMIS.has(s.type) || (s.type === 'pl' && (p.achat || 'graine') !== 'graine')))
-      .sort((a, b) => a.debut - b.debut);
-    return { maintenant: segs.filter((s) => s.debut <= ajouterJours(ajd, 7) && s.fin >= ajd), prochain: segs.find((s) => s.debut > ajouterJours(ajd, 7)) };
-  }
   const libelle = (type, p) => Calendrier.libelle(type, p);
-  const quand = (s) => (s.debut <= aujourdhui() ? `jusqu'au ${fmtDate(s.fin)}` : `à partir du ${fmtDate(s.debut)}`);
-
-  // Cultures du plan à semer, planter ou récolter dans les deux semaines (récoltes : seulement celles qui ont commencé).
-  function taches() {
-    const ajd = aujourdhui(), fin = ajouterJours(ajd, 14), res = new Map();
-    for (const annee of [ajd.getFullYear(), ajd.getFullYear() + 1]) {
-      const plan = App.etat.plans[annee];
-      if (!plan) continue;
-      for (const o of plan.objets) {
-        const p = o.t === 'plante' && PP()[o.pid];
-        if (!p) continue;
-        const decal = App.decalage(o, plan.objets);
-        for (const s of Calendrier.fenetres(p, App.ctx, annee, decal)) {
-          if (s.fin < ajd || s.debut > fin || (s.type === 'rec' && s.debut > ajd)) continue;
-          const cle = `${p.id}|${s.type}`;
-          const t = res.get(cle) || { p, s, zones: 0, plants: 0, abri: false };
-          t.zones++; t.plants += App.nbPlants(o); t.abri ||= decal > 0;
-          if (s.debut < t.s.debut) t.s = s;
-          res.set(cle, t);
-        }
-      }
-    }
-    const ordre = { rec: 0, pl: 1, sd: 2, sa: 2, si: 3 };
-    return [...res.values()].sort((a, b) => ordre[a.s.type] - ordre[b.s.type] || a.s.fin - b.s.fin);
-  }
-  // Fait : une entrée du journal de ce type pour cette plante depuis l'ouverture de la fenêtre (aujourd'hui pour une récolte).
-  // Type d'entrée du journal pour une action : les bulbes et plants « de fin de saison » se plantent, ils ne se sèment pas.
-  const typeJournal = (type, p) => (type === 'sa' && p.achat && p.achat !== 'graine' ? 'plantation' : TYPE_JOURNAL[type]);
-  function tacheFaite(t) {
-    const type = typeJournal(t.s.type, t.p);
-    const depuis = isoDate(t.s.type === 'rec' ? aujourdhui() : (t.s.debut > aujourdhui() ? aujourdhui() : t.s.debut));
-    return App.etat.journal.some((e) => e.pid === t.p.id && e.type === type && e.date >= depuis);
-  }
-
-  // Alertes des 3 prochains jours pour ce qui est en terre (même logique que celles du Jardinier, en plus court).
-  function alertes() {
-    if (!App.prev) return [];
-    const ajd = isoDate(aujourdhui());
-    const jours = App.prev.jours.filter((j) => j.date >= ajd).slice(0, 3);
-    const plan = App.plan(new Date().getFullYear());
-    const enTerre = plan.objets.filter((o) => {
-      if (o.t !== 'plante' || !PP()[o.pid]) return false;
-      const occ = App.occupation(o, plan.objets, new Date().getFullYear());
-      return occ && occ.debut <= aujourdhui() && occ.fin >= aujourdhui();
-    });
-    const PROTEGE = { serre: 3, tunnel: 2, chassis: 1 };
-    const res = [];
-    const gel = jours.filter((j) => j.tmin <= 1);
-    if (gel.length) {
-      const j = gel.reduce((a, b) => (b.tmin < a.tmin ? b : a));
-      const touchees = [...new Set(enTerre.filter((o) => {
-        const p = PP()[o.pid], abri = App.abriDe(o, plan.objets);
-        const ressenti = j.tmin + (abri ? PROTEGE[abri.t] || 0 : 0);
-        return (p.gel === 'tendre' && ressenti <= 1) || (p.gel === 'demi' && ressenti <= -3);
-      }).map((o) => PP()[o.pid].n))];
-      res.push({ classe: 'info', icone: 'gel', titre: `Gel ${j.date === ajd ? 'cette nuit' : `la nuit du ${fmtDate(lireIso(j.date))}`} : ${nombre(j.tmin)} °C`,
-        texte: touchees.length ? `À protéger (voile, paillage) : ${touchees.join(', ')}.` : 'Rien de fragile en terre, mais pense aux semis et aux pots.' });
-    }
-    const chaud = jours.filter((j) => j.tmax >= 30);
-    if (chaud.length) res.push({ classe: 'ambre', icone: 'chaleur', titre: `Forte chaleur : ${nombre(Math.max(...chaud.map((j) => j.tmax)))} °C`, texte: 'Arroser tôt le matin ou le soir, pailler, ombrer les semis.' });
-    return res;
-  }
 
   // ---------- Feuille du bas (détails et formulaires) ----------
   function feuille(contenu) {
@@ -131,12 +54,7 @@
   }
 
   // ---------- Noter au journal ----------
-  function ajouterAuJournal(e, message) {
-    const entree = { id: uid(), date: isoDate(aujourdhui()), photos: [], ...e };
-    if (quiNote()) entree.par = quiNote();
-    App.changer((s) => s.journal.push(entree));
-    App.toast(message || 'Noté au journal.', false, { label: 'Annuler', fn: () => App.changer((s) => { const i = s.journal.findIndex((x) => x.id === entree.id); if (i >= 0) s.journal.splice(i, 1); }) });
-  }
+  const ajouterAuJournal = (e, message) => Jardin.noter(e, message, quiNote());
 
   function choixQui(maj) {
     if (!A.partage) return null;
@@ -151,7 +69,7 @@
   function formulaireJournal({ type = 'recolte', pid = '' } = {}) {
     feuille((fermer) => {
       let t = type;
-      const fPlante = h('select', {}, h('option', { value: '' }, '— Aucune —'), ...groupesPlantes(pid));
+      const fPlante = h('select', {}, h('option', { value: '' }, 'Aucune en particulier'), ...groupesPlantes(pid));
       const fQte = h('input', { type: 'number', inputmode: 'decimal', min: 0, step: 0.01, placeholder: '0' });
       let unite = 'kg';
       const unites = h('div', { class: 'choix' });
@@ -210,20 +128,16 @@
     const ajd = aujourdhui();
     const l = taches();
     const prenom = quiNote();
-    const enPlan = new Set(l.map((t) => t.p.id));
-    const parGraine = new Map();
-    for (const g of App.etat.graines) {
-      const cle = g.periodes && g.periodes.length ? 'g' + g.id : PP()[g.pid] ? g.pid : null;
-      if (cle && !parGraine.has(cle) && !enPlan.has(g.pid)) parGraine.set(cle, g);
-    }
-    const aSemer = [...parGraine.values()].map((g) => ({ g, p: App.planteGraine(g), st: statutSemis(App.planteGraine(g), g) })).filter((x) => x.st.maintenant.length);
+    const aSemer = Jardin.grainesParPlante(new Set(l.map((t) => t.p.id)))
+      .map((g) => ({ g, p: App.planteGraine(g), st: statutSemis(App.planteGraine(g), g) })).filter((x) => x.st.maintenant.length);
+    const alertes = Jardin.alertes(), reste = l.filter((t) => !tacheFaite(t)).length;
 
     const gauche = h('div', {},
       h('section', { class: 'section' }, carteMeteo()),
-      alertes().length ? h('section', { class: 'section' }, alertes().map((a) => h('div', { class: 'bandeau-alerte ' + a.classe }, I(a.icone), h('div', {}, h('strong', {}, a.titre), h('p', {}, a.texte))))) : null);
+      alertes.length ? h('section', { class: 'section' }, alertes.map((a) => h('div', { class: 'bandeau-alerte ' + a.classe }, I(a.icone), h('div', {}, h('strong', {}, a.titre), h('p', {}, a.texte))))) : null);
     const droite = h('div', {},
       h('section', { class: 'section' },
-        h('h2', { class: 'titre-section' }, 'À faire au jardin', h('span', { class: 'compte' }, l.length ? `${l.filter((t) => !tacheFaite(t)).length} restant${l.filter((t) => !tacheFaite(t)).length > 1 ? 's' : ''}` : '')),
+        h('h2', { class: 'titre-section' }, 'À faire au jardin', h('span', { class: 'compte' }, l.length ? (reste ? `${reste} à faire` : 'Tout est noté') : '')),
         h('div', { class: 'carte' }, l.length ? h('ul', { class: 'liste' }, l.map(ligneTache))
           : h('div', { class: 'vide' }, Object.values(App.etat.plans).some((p) => p.objets.some((o) => o.t === 'plante')) ? 'Rien à faire dans le plan ces deux prochaines semaines.' : 'Le plan est encore vide : il se prépare sur l\'ordinateur.'))),
       aSemer.length ? h('section', { class: 'section' },
@@ -234,28 +148,19 @@
               h('div', { class: 'ligne-sous' }, st.maintenant.map((s) => `${libelle(s.type, p)} ${quand(s)}`).join(' · '))),
             I('suite', 20)))))),
         aSemer.length > 6 ? h('button', { class: 'bouton discret', onclick: () => { A.graines.filtre = 'maintenant'; App.aller('graines'); } }, `Voir les ${aSemer.length}`) : null) : null);
+    const annee = h('div', {}, h('section', { class: 'section' }, h('h2', { class: 'titre-section' }, "L'année au jardin"), h('div', { class: 'carte carte-corps' }, Jardin.frise())));
     return {
       titre: `${prenom ? `Bonjour ${prenom}` : 'Bonjour'}`,
       sous: ajd.toLocaleDateString('fr-FR', { weekday: 'long', day: 'numeric', month: 'long' }).replace(/^./, (c) => c.toUpperCase()),
-      corps: h('div', { class: 'deux-colonnes' }, gauche, droite),
+      corps: h('div', { class: 'deux-colonnes' }, gauche, droite, annee),
     };
   }
 
   function carteMeteo() {
     if (!App.etat.lieu) return h('div', { class: 'carte' }, h('div', { class: 'vide' }, 'Pas de lieu défini : il se règle sur le site.'));
-    if (!App.prev) return h('div', { class: 'carte' }, h('div', { class: 'vide' }, App.erreurMeteo || 'Chargement de la météo…'));
-    const ajd = isoDate(aujourdhui());
-    const jours = App.prev.jours.filter((j) => j.date >= ajd).slice(0, 7);
-    if (!jours.length) return h('div', { class: 'carte' }, h('div', { class: 'vide' }, 'Météo à mettre à jour (connexion internet).'));
-    const j0 = jours[0], [ic, txt] = Climat.meteo(j0.code);
-    const nomJour = (d) => lireIso(d).toLocaleDateString('fr-FR', { weekday: 'short' }).replace('.', '');
-    return h('div', { class: 'carte' },
-      h('div', { class: 'meteo-jour' }, h('div', { class: 'grand' }, ic),
-        h('div', { style: { flex: 1 } }, h('div', { class: 'temp' }, `${Math.round(j0.tmax)}°`, h('small', {}, ` / ${Math.round(j0.tmin)}°`)),
-          h('div', { class: 'note' }, `${txt} à ${App.etat.lieu.nom}${j0.pluie >= 0.5 ? ` · ${nombre(j0.pluie)} mm de pluie` : ''}`))),
-      h('div', { class: 'meteo-jours' }, jours.map((j, i) => h('div', { class: 'meteo-j' },
-        h('span', { class: 'j' }, i === 0 ? 'Auj.' : nomJour(j.date)), h('span', { class: 'ic' }, Climat.meteo(j.code)[0]),
-        h('span', { class: 'max' }, `${Math.round(j.tmax)}°`), h('span', { class: j.tmin <= 0.5 ? 'gel' : 'min' }, `${Math.round(j.tmin)}°`)))));
+    const ciel = Jardin.ciel();
+    if (!ciel) return h('div', { class: 'carte' }, h('div', { class: 'vide' }, App.erreurMeteo || (App.prev ? 'Météo à mettre à jour (connexion internet).' : 'Chargement de la météo…')));
+    return h('div', { class: 'ciel ' + ciel.classe }, ciel.temps, ciel.jours);
   }
 
   function ligneTache(t) {
@@ -268,8 +173,8 @@
     };
     return h('li', { class: 'ligne tache' + (faite ? ' faite' : '') },
       vignette(t.p.ic || '🌱', classe),
-      h('div', { class: 'ligne-texte' }, h('div', { class: 'ligne-titre' }, `${verbe} · ${t.p.n}`),
-        h('div', { class: 'ligne-sous' }, [faite ? 'Fait' : quand(t.s), t.plants ? `${t.plants} plant${t.plants > 1 ? 's' : ''}` : null, t.abri ? 'sous abri' : null].filter(Boolean).join(' · '))),
+      h('div', { class: 'ligne-texte' }, h('div', { class: 'ligne-titre' }, `${verbe} : ${t.p.n}`),
+        h('div', { class: 'ligne-sous' }, [faite ? 'Fait' : quand(t.s), t.plants ? `${t.plants} plant${t.plants > 1 ? 's' : ''}` : null, t.abri ? 'sous abri' : null].filter(Boolean).join(', '))),
       h('button', { class: 'bouton-rond' + (faite ? ' fait' : ''), 'aria-label': faite ? 'Déjà fait' : 'Marquer comme fait', onclick: valider }, I(t.s.type === 'rec' ? 'panier' : 'fait', 20)));
   }
 
@@ -417,7 +322,7 @@
     const nbZones = objets.filter((o) => o.t === 'plante').length;
     return {
       titre: `Plan ${A.plan.annee}`,
-      sous: nbZones ? `${nbZones} zone${nbZones > 1 ? 's' : ''} de culture · touche une zone pour le détail` : 'Aucune culture placée sur le site',
+      sous: nbZones ? 'Touche une culture' : 'Aucune culture placée',
       classe: 'ecran-plan',
       corps: h('div', {}, mois, cadre),
     };
@@ -438,7 +343,7 @@
         fait('Plants', `${App.nbPlants(o)} ${o.mode === 'rangs' ? 'en rangs' : 'en carré'}`),
         fait('Espacement', o.mode === 'rangs' ? `${p.esp[0]} × ${p.esp[1]} cm` : `${p.esp[0]} cm`),
         fait('Zone', `${Math.round(o.w * 100)} × ${Math.round(o.h * 100)} cm`),
-        fait('En place', occ ? `${fmtDate(occ.debut)} → ${fmtDate(occ.fin)}${occ.fin.getFullYear() !== occ.debut.getFullYear() ? ' ' + occ.fin.getFullYear() : ''}` : '—'),
+        fait('En place', occ ? `${fmtDate(occ.debut)} → ${fmtDate(occ.fin)}${occ.fin.getFullYear() !== occ.debut.getFullYear() ? ' ' + occ.fin.getFullYear() : ''}` : 'Pas de date'),
         abri ? fait('Abri', `${NOMS_STRUCTURES[abri.t]} (avance de ${decal} sem.)`) : null,
         o.debut ? fait('Planté le', fmtDate(lireIso(o.debut))) : null),
       h('h3', { class: 'titre-section', style: { marginTop: '20px' } }, `Calendrier ${A.plan.annee}`),
@@ -585,6 +490,7 @@
       titre: 'Plus', sous: connecte ? `Potager « ${Synchro.nomJardin()} »` : 'Sur cet appareil',
       corps: h('div', {},
         h('section', { class: 'section' }, h('div', { class: 'carte' }, h('ul', { class: 'liste' },
+          ligneLien('achats', 'Achats', 'À cocher au magasin', 'achats'),
           ligneLien('plantes', 'Plantes', 'Fiches de culture et calendrier', 'plantes'),
           ligneLien('compte', 'Compte et synchronisation', connecte ? Synchro.texteStatut() : 'Non connecté', 'compte')))),
         h('section', { class: 'section' }, h('h2', { class: 'titre-section' }, 'Cet appareil'),
@@ -593,7 +499,28 @@
             h('input', { type: 'checkbox', checked: A.partage, style: { width: '22px', height: '22px', accentColor: 'var(--primaire)' }, 'aria-label': 'Appareil partagé',
               onchange: (e) => { A.partage = e.target.checked; stock.ecrire('appli:partage', A.partage); App.rendre(); } })),
             A.partage ? h('li', { class: 'ligne', style: { display: 'block' } }, choixQui(() => App.rendre())) : null))),
-        h('p', { class: 'note', style: { textAlign: 'center', marginTop: '28px' } }, 'Mon potager · le plan se prépare sur le site, sur l\'ordinateur.')),
+        h('p', { class: 'note', style: { textAlign: 'center', marginTop: '28px' } }, "Le plan se prépare sur le site, sur l'ordinateur.")),
+    };
+  }
+
+  // Liste d'achats de la saison préparée : les coches sont partagées, pratique à deux au magasin.
+  function ecranAchats() {
+    const ajd = new Date(), an = ajd.getFullYear() + (ajd.getMonth() >= 9 ? 1 : 0);
+    const lignes = Jardin.achats(an), acheter = lignes.filter((l) => !l.enStock).sort((a, b) => a.achete - b.achete), stockP = lignes.filter((l) => l.enStock);
+    const reste = acheter.filter((l) => !l.achete).length;
+    return {
+      titre: `Achats ${an}`, retour: 'plus', sous: acheter.length ? (reste ? `${reste} sur ${acheter.length} à acheter` : 'Tout est acheté') : null,
+      corps: h('div', {},
+        h('div', { class: 'carte' }, acheter.length ? h('ul', { class: 'liste' }, acheter.map((l) => h('li', {},
+          h('label', { class: 'ligne achat' + (l.achete ? ' fait' : '') },
+            vignette(l.p.ic || '🌱', 'verte'),
+            h('div', { class: 'ligne-texte' }, h('div', { class: 'ligne-titre' }, l.p.n), h('div', { class: 'ligne-sous' }, l.besoin)),
+            h('input', { type: 'checkbox', checked: l.achete, onchange: (e) => Jardin.cocherAchat(an, l.p.id, e.target.checked) })))))
+          : h('div', { class: 'vide' }, lignes.length ? "Rien à acheter : tu as déjà toutes les graines du plan." : `Le plan ${an} est vide : la liste se fera toute seule quand il sera préparé sur le site.`)),
+        stockP.length ? h('section', { class: 'section' }, h('h2', { class: 'titre-section' }, 'Déjà dans le stock', h('span', { class: 'compte' }, stockP.length)),
+          h('div', { class: 'carte' }, h('ul', { class: 'liste' }, stockP.map((l) => h('li', { class: 'ligne' }, vignette(l.p.ic || '🌱'),
+            h('div', { class: 'ligne-texte' }, h('div', { class: 'ligne-titre' }, l.p.n), h('div', { class: 'ligne-sous' }, l.besoin)),
+            l.vieilles ? h('span', { class: 'puce ambre' }, 'À tester') : null))))) : null),
     };
   }
 
@@ -630,9 +557,9 @@
   }
 
   function formulaireConnexion(accueil = false) {
-    const email = h('input', { type: 'email', autocomplete: 'username', placeholder: 'prenom@exemple.fr', required: true });
-    const mdp = h('input', { type: 'password', autocomplete: 'current-password', required: true });
-    const erreur = h('div', { class: 'erreur', hidden: true });
+    const email = h('input', { type: 'email', autocomplete: 'username', autocapitalize: 'none', required: true, value: A.email || '' });
+    const [zoneMdp, mdp] = Jardin.champMdp({ autocomplete: 'current-password', required: true });
+    const erreur = h('div', { class: 'erreur', role: 'alert', hidden: true });
     const zoneJardins = h('div');
     const bouton = h('button', { type: 'submit', class: 'bouton plein', style: { marginTop: '20px' } }, 'Se connecter');
     const choisir = async (j) => {
@@ -655,8 +582,33 @@
     return h('form', { onsubmit: valider },
       accueil ? null : h('p', { class: 'note', style: { margin: '6px 4px 4px' } }, 'Même e-mail et même mot de passe que sur le site.'),
       h('label', { class: 'champ' }, h('span', {}, 'E-mail'), email),
-      h('label', { class: 'champ' }, h('span', {}, 'Mot de passe'), mdp),
+      h('label', { class: 'champ' }, h('span', {}, 'Mot de passe'), zoneMdp),
+      h('button', { type: 'button', class: 'bouton discret', onclick: () => { A.email = email.value.trim(); feuilleOubli(); } }, 'Mot de passe oublié ?'),
       erreur, bouton, zoneJardins);
+  }
+
+  // Le lien reçu par e-mail ouvre le site, où l'on choisit le nouveau mot de passe ; on revient ensuite se connecter ici.
+  function feuilleOubli() {
+    feuille((fermer) => {
+      const email = h('input', { type: 'email', autocomplete: 'username', autocapitalize: 'none', required: true, value: A.email || '' });
+      const erreur = h('div', { class: 'erreur', role: 'alert', hidden: true });
+      const bouton = h('button', { type: 'submit', class: 'bouton plein', style: { marginTop: '20px' } }, I('mail', 20), 'Recevoir le lien');
+      const form = h('form', { onsubmit: async (ev) => {
+        ev.preventDefault();
+        bouton.disabled = true; erreur.hidden = true;
+        try {
+          A.email = email.value.trim();
+          await Synchro.demanderMdp(A.email);
+          form.replaceChildren(h('p', {}, 'Si ', h('strong', {}, A.email), " a un compte, un e-mail vient de partir. Ouvre son lien, choisis ton nouveau mot de passe, puis reviens te connecter ici."),
+            h('p', { class: 'note', style: { marginTop: '10px' } }, 'Rien après quelques minutes ? Regarde dans les indésirables.'),
+            h('button', { type: 'button', class: 'bouton plein', style: { marginTop: '20px' }, onclick: fermer }, "J'ai compris"));
+        } catch (e) { erreur.hidden = false; erreur.textContent = e.message; }
+        bouton.disabled = false;
+      } },
+        h('p', { class: 'note' }, "On t'envoie un e-mail avec un lien pour en choisir un nouveau."),
+        h('label', { class: 'champ' }, h('span', {}, 'E-mail de ton compte'), email), erreur, bouton);
+      return [teteFeuille(vignette(I('cle'), 'verte'), 'Mot de passe oublié', null, fermer), form];
+    });
   }
 
   function ecranAccueil() {
@@ -677,18 +629,20 @@
   }
   document.addEventListener('synchro-statut', () => { const el = document.querySelector('.statut-synchro'); if (el) el.replaceWith(pastilleStatut()); });
 
+  let vueAffichee = null;
   function rendre() {
     App.majPlantesPerso();
     const racine = document.getElementById('app');
     if (!Synchro.connecte() && !A.local && Synchro.statut() !== 'session') { racine.replaceChildren(ecranAccueil()); return; }
     let vue = App.vue === 'maintenant' || !ECRANS.has(App.vue) ? 'aujourdhui' : App.vue;
-    const e = { aujourdhui: ecranAujourdhui, plan: ecranPlan, graines: ecranGraines, journal: ecranJournal, plus: ecranPlus, plantes: ecranPlantes, compte: ecranCompte }[vue]();
-    const onglet = { plantes: 'plus', compte: 'plus' }[vue] || vue;
+    const e = { aujourdhui: ecranAujourdhui, plan: ecranPlan, graines: ecranGraines, journal: ecranJournal, plus: ecranPlus, achats: ecranAchats, plantes: ecranPlantes, compte: ecranCompte }[vue]();
+    const onglet = { achats: 'plus', plantes: 'plus', compte: 'plus' }[vue] || vue;
+    if (vue !== vueAffichee) { scrollTo(0, 0); vueAffichee = vue; }
     racine.replaceChildren(h('div', { class: 'appli ' + (e.classe || '') },
       h('header', { class: 'barre-haut' },
         e.retour ? h('button', { class: 'bouton-rond', 'aria-label': 'Retour', onclick: () => App.aller(e.retour) }, I('retour', 20)) : null,
         h('h1', {}, e.titre, e.sous ? h('span', { class: 'sous-titre' }, e.sous) : null),
-        pastilleStatut()),
+        e.retour ? null : pastilleStatut()),
       h('main', { class: 'contenu' }, e.corps),
       h('nav', { class: 'nav', 'aria-label': 'Sections' }, ONGLETS.map(([id, nom, ic]) =>
         h('a', { href: '#' + id, class: id === onglet ? 'actif' : '', 'aria-current': id === onglet ? 'page' : null }, h('span', { class: 'pastille-nav' }, I(ic, 22)), nom)))));

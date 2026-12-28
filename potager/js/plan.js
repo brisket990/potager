@@ -58,7 +58,7 @@
       h('label', { class: 'champ-ligne' }, 'Saison ',
         h('select', { onchange: (e) => { App.etat.annee = +e.target.value; ed.sel = null; enregistrer(); App.rendre(); } },
           annees.map((a) => h('option', { value: a, selected: a === App.etat.annee }, a)))),
-      h('button', { class: 'bouton petit', onclick: preparerSuivante, title: 'Reprend les bacs, structures et vivaces ; laisse les cultures annuelles' }, `➕ Préparer ${App.etat.annee + 1}`),
+      h('button', { class: 'bouton petit', onclick: preparerSuivante, title: 'Reprend les bacs, structures et vivaces ; laisse les cultures annuelles' }, [Icone('plus', 16), ` Préparer ${App.etat.annee + 1}`]),
       h('label', { class: 'champ-ligne' }, 'Terrain ',
         h('input', { type: 'number', min: 1, max: 200, step: 0.5, value: App.etat.jardin.largeur, class: 'num', 'aria-label': 'Largeur (m)', onchange: (e) => { App.etat.jardin.largeur = Math.max(1, +e.target.value || 1); enregistrer(); dessiner(); } }),
         ' × ',
@@ -74,7 +74,7 @@
           ed.soleil = !ed.soleil;
           if (!ed.soleil) arreterLecture();
           App.rendre();
-        } }, '☀️ Soleil', App.soleil && !Terrain.aJour() ? ' ⟳' : ''),
+        } }, [Icone('soleil', 16), ' Soleil'], App.soleil && !Terrain.aJour() ? ' ⟳' : ''),
       h('label', { class: 'champ-ligne' }, 'Fond ',
         h('select', { 'aria-label': 'Fond de plan', onchange: (e) => {
           App.etat.fond = { ...(App.etat.fond || { opacite: 0.85 }), type: e.target.value };
@@ -85,14 +85,14 @@
           h('option', { value: 'photo', disabled: !App.etat.geo, selected: (App.etat.fond || {}).type === 'photo' }, 'photo aérienne'))),
       (App.etat.fond || {}).type && App.etat.fond.type !== 'aucun' ? h('input', { type: 'range', min: 0.2, max: 1, step: 0.05, value: App.etat.fond.opacite ?? 0.85, class: 'opacite', 'aria-label': 'Opacité du fond', title: 'Opacité du fond',
         oninput: (e) => { App.etat.fond.opacite = +e.target.value; dessiner(); }, onchange: () => enregistrer() }) : null,
-      h('button', { class: 'bouton petit primaire', onclick: () => Auto.ouvrir() }, '🪄 Arrangement auto'),
+      h('button', { class: 'bouton petit primaire', onclick: () => Auto.ouvrir() }, [Icone('baguette', 16), ' Arrangement auto']),
       h('span', { class: 'espace' }),
       h('button', { class: 'bouton petit' + (ed.panneauMasque ? '' : ' actif'), 'aria-pressed': !ed.panneauMasque, title: 'Afficher ou masquer le panneau de droite (parcelle, soleil, rotation). Il revient tout seul quand tu sélectionnes un objet.',
-        onclick: () => { ed.panneauMasque = !ed.panneauMasque; U.stock.ecrire('plan:panneauMasque', ed.panneauMasque); App.rendre(); } }, 'ℹ️ Infos'),
-      h('button', { class: 'bouton-icone', title: 'Zoom arrière', 'aria-label': 'Zoom arrière', onclick: () => zoomer(1 / 1.25) }, '−'),
-      h('button', { class: 'bouton-icone', title: 'Ajuster', 'aria-label': 'Ajuster le plan', onclick: () => { ed.vue = null; ajuster(); } }, '⤢'),
-      h('button', { class: 'bouton-icone', title: 'Zoom avant', 'aria-label': 'Zoom avant', onclick: () => zoomer(1.25) }, '+'),
-      h('button', { class: 'bouton petit', onclick: () => window.print() }, '🖨️ Imprimer'));
+        onclick: () => { ed.panneauMasque = !ed.panneauMasque; U.stock.ecrire('plan:panneauMasque', ed.panneauMasque); App.rendre(); } }, [Icone('info', 16), ' Infos']),
+      h('button', { class: 'bouton-icone', title: 'Zoom arrière', 'aria-label': 'Zoom arrière', onclick: () => zoomer(1 / 1.25) }, Icone('moins', 18)),
+      h('button', { class: 'bouton-icone', title: 'Ajuster', 'aria-label': 'Ajuster le plan', onclick: () => { ed.vue = null; ajuster(); } }, Icone('centrer', 18)),
+      h('button', { class: 'bouton-icone', title: 'Zoom avant', 'aria-label': 'Zoom avant', onclick: () => zoomer(1.25) }, Icone('plus', 18)),
+      h('button', { class: 'bouton petit', onclick: () => window.print() }, [Icone('imprimer', 16), ' Imprimer']));
 
     palette = h('aside', { class: 'palette' });
     panneau = h('aside', { class: 'panneau' });
@@ -141,7 +141,7 @@
 
   // Aide en bas du plan, avec la légende des couleurs quand le terrain est coloré selon le soleil.
   const contenuAide = () => [aideOutil(),
-    emplacementAbri() ? h('button', { class: 'bouton petit primaire', style: { pointerEvents: 'auto', marginLeft: '0.5em' }, onclick: poserAuMeilleurEndroit }, '📍 Le poser au meilleur endroit') : null,
+    emplacementAbri() ? h('button', { class: 'bouton petit primaire', style: { pointerEvents: 'auto', marginLeft: '0.5em' }, onclick: poserAuMeilleurEndroit }, [Icone('lieu', 16), ' Le poser au meilleur endroit']) : null,
     cibleSoleil() ? Terrain.legendeAptitude(cibleSoleil()) : null].filter(Boolean);
   function aideOutil() {
     if (ed.outil === 'plante') {
@@ -180,7 +180,7 @@
       h('div', { class: 'palette-section' },
         h('h3', {}, 'Structures'),
         h('div', { class: 'grille-outils' },
-          h('button', { class: 'outil' + (ed.outil === 'select' ? ' actif' : ''), onclick: () => choisirOutil('select') }, h('span', { 'aria-hidden': 'true' }, '🖱️'), 'Sélection'),
+          h('button', { class: 'outil' + (ed.outil === 'select' ? ' actif' : ''), onclick: () => choisirOutil('select') }, Icone('selection', 16), 'Sélection'),
           Object.entries(STRUCTURES).filter(([, s]) => !s.obs).map(([k, s]) =>
             h('button', { class: 'outil' + (ed.outil === k ? ' actif' : ''), onclick: () => choisirOutil(k) }, h('span', { 'aria-hidden': 'true' }, s.ic), s.n)))),
       h('div', { class: 'palette-section' },
@@ -194,7 +194,7 @@
           oninput: (e) => { ed.recherche = e.target.value; rendreListePlantes(); } }),
         h('div', { class: 'chips' },
           chips.map(([k, n]) => h('button', { class: 'chip' + (ed.cat === k ? ' actif' : ''), onclick: () => { ed.cat = k; rendrePalette(); } }, n)),
-          h('button', { class: 'chip' + (ed.mesGraines ? ' actif' : ''), onclick: () => { ed.mesGraines = !ed.mesGraines; rendrePalette(); } }, '🌰 Mes graines')),
+          h('button', { class: 'chip' + (ed.mesGraines ? ' actif' : ''), onclick: () => { ed.mesGraines = !ed.mesGraines; rendrePalette(); } }, [Icone('sachet', 16), ' Mes graines'])),
         h('div', { class: 'liste-plantes', id: 'liste-plantes' })));
     rendreListePlantes(liste, enStock);
   }
@@ -747,7 +747,7 @@
       const instantane = ed.heure != null;
       libelle.textContent = instantane ? fmtHeure(ed.heure) : 'Journée entière';
       journee.classList.toggle('actif', !instantane);
-      lecture.textContent = ed.lecture ? '⏸' : '▶';
+      lecture.replaceChildren(Icone(ed.lecture ? 'pause' : 'lecture', 16));
       legJour.hidden = instantane; legInstant.hidden = !instantane;
       const pos = ed.instant && ed.instant.pos;
       info.textContent = instantane
@@ -808,7 +808,7 @@
         h('input', { type: 'number', step: 1, min: -180, max: 180, class: 'num', value: o.rot || 0, disabled: o.verrou, 'aria-label': 'Angle en degrés',
           onchange: (e) => { definirRotation(o, +e.target.value || 0); enregistrer(); dessiner(); rendrePanneau(); } }), '°',
         h('button', { class: 'bouton petit', disabled: o.verrou, title: 'Tourner de 15° (R)', 'aria-label': 'Tourner de 15° vers la droite', onclick: () => tourner(15) }, '↻'),
-        App.etat.geo ? h('button', { class: 'bouton petit', disabled: o.verrou, title: "Prendre l'angle du bord de parcelle le plus proche", onclick: () => alignerSurParcelle(o) }, '📐 Aligner sur la parcelle') : null));
+        App.etat.geo ? h('button', { class: 'bouton petit', disabled: o.verrou, title: "Prendre l'angle du bord de parcelle le plus proche", onclick: () => alignerSurParcelle(o) }, [Icone('regle', 16), ' Aligner sur la parcelle']) : null));
   }
 
   // ---------- Actions ----------
@@ -858,11 +858,11 @@
 
   function boutonsObjet(o) {
     return h('div', { class: 'boutons-objet' },
-      h('button', { class: 'bouton petit', onclick: () => { o.verrou = !o.verrou; enregistrer(); rendrePanneau(); dessiner(); } }, o.verrou ? '🔓 Déverrouiller' : '🔒 Verrouiller'),
-      h('button', { class: 'bouton petit', onclick: () => deplacerOrdre(o, true) }, '⬆️ Devant'),
-      h('button', { class: 'bouton petit', onclick: () => deplacerOrdre(o, false) }, '⬇️ Derrière'),
-      h('button', { class: 'bouton petit', onclick: () => dupliquer(o) }, '⧉ Dupliquer'),
-      h('button', { class: 'bouton petit danger', onclick: () => supprimer(o) }, '🗑️ Supprimer'));
+      h('button', { class: 'bouton petit', onclick: () => { o.verrou = !o.verrou; enregistrer(); rendrePanneau(); dessiner(); } }, o.verrou ? [Icone('deverrou', 16), ' Déverrouiller'] : [Icone('verrou', 16), ' Verrouiller']),
+      h('button', { class: 'bouton petit', onclick: () => deplacerOrdre(o, true) }, [Icone('devant', 16), ' Devant']),
+      h('button', { class: 'bouton petit', onclick: () => deplacerOrdre(o, false) }, [Icone('derriere', 16), ' Derrière']),
+      h('button', { class: 'bouton petit', onclick: () => dupliquer(o) }, [Icone('copier', 16), ' Dupliquer']),
+      h('button', { class: 'bouton petit danger', onclick: () => supprimer(o) }, [Icone('supprimer', 16), ' Supprimer']));
   }
 
   function panneauStructure(o) {
@@ -881,7 +881,7 @@
         ' Haie qui perd ses feuilles en hiver (charme, noisetier…)') : null,
       o.t === 'cloture' ? h('p', { class: 'note' }, 'Grillage, lattes espacées, claustra : laisse passer environ deux tiers du soleil. Pour une palissade pleine, utilise « Mur / clôture pleine ».') : null,
       o.t === 'batiment' ? h('p', { class: 'note' }, "Indique la hauteur du point le plus haut du toit. Utilise la poignée ronde ou « Aligner sur la parcelle » pour l'orienter comme sur la photo aérienne.") : null,
-      Soleil.OBSTACLES[o.t] ? h('button', { class: 'bouton petit', onclick: () => Terrain.calculerSoleil() }, '☀️ Recalculer l\'ensoleillement') : null,
+      Soleil.OBSTACLES[o.t] ? h('button', { class: 'bouton petit', onclick: () => Terrain.calculerSoleil() }, [Icone('soleil', 16), ' Recalculer l\'ensoleillement']) : null,
       boutonsObjet(o));
   }
 
@@ -942,17 +942,17 @@
       p.per ? null : h('label', { class: 'champ' }, 'Mise en place (si différente)',
         h('input', { type: 'date', value: o.debut || '', onchange: (e) => { o.debut = e.target.value || undefined; enregistrer(); rendrePanneau(); dessiner(); } })),
       occ && !occ.vivace ? h('p', { class: 'note' }, `Occupe la place du ${fmtDate(occ.debut)} au ${fmtDate(occ.fin)}${occ.fin.getFullYear() !== occ.debut.getFullYear() ? ' ' + occ.fin.getFullYear() : ''} ; ensuite, elle est libre pour une autre culture (succession).`) : null,
-      o.raison ? h('div', { class: 'raison-auto' }, h('strong', {}, '🪄 Placé ici car : '), o.raison) : null,
-      Terrain.blocVerdict(p, o, objs, App.etat.annee) || (App.soleil ? null : h('p', { class: 'note' }, '☀️ Calcule l\'ensoleillement (bouton Soleil) pour savoir si cet endroit convient.')),
+      o.raison ? h('div', { class: 'raison-auto' }, h('strong', {}, [Icone('baguette', 16), ' Placé ici car : ']), o.raison) : null,
+      Terrain.blocVerdict(p, o, objs, App.etat.annee) || (App.soleil ? null : h('p', { class: 'note' }, [Icone('soleil', 16), ' Calcule l\'ensoleillement (bouton Soleil) pour savoir si cet endroit convient.'])),
 
-      rotation.length ? h('div', { class: 'alerte' }, h('strong', {}, '⚠️ Rotation : '),
+      rotation.length ? h('div', { class: 'alerte' }, h('strong', {}, [Icone('alerte', 16), ' Rotation : ']),
         `${FAMILLES[p.fam].n.split(' (')[0]} déjà cultivées ici en `,
         [...new Set(rotation.map((r) => `${r.annee} (${r.plante.n})`))].join(', '),
         '. Mieux vaut attendre 3 ans pour limiter maladies et ravageurs du sol.') : null,
 
       voisins.length ? h('div', {}, h('h4', {}, 'Voisins'),
         h('ul', { class: 'liste-voisins' }, voisins.map((v) => h('li', { class: v.sens === '+' ? 'bon' : 'mauvais' },
-          v.sens === '+' ? '✅ ' : '❌ ', h('strong', {}, PLANTES_PAR_ID[v.obj.pid].n), ` – ${v.note} `, h('span', { class: 'niveau niveau-' + v.niveau }, NIVEAUX[v.niveau]))))) : null,
+          v.sens === '+' ? [Icone('ok', 16), ' '] : [Icone('non', 16), ' '], h('strong', {}, PLANTES_PAR_ID[v.obj.pid].n), ` – ${v.note} `, h('span', { class: 'niveau niveau-' + v.niveau }, NIVEAUX[v.niveau]))))) : null,
 
       h('label', { class: 'champ' }, 'Notes',
         h('textarea', { rows: 2, onchange: (e) => { o.notes = e.target.value; enregistrer(); } }, o.notes || '')),
@@ -974,19 +974,19 @@
           h('li', {}, 'Indique la taille de ton terrain en haut.'),
           h('li', {}, 'Ajoute des bacs, allées ou une serre (colonne de gauche).'),
           h('li', {}, 'Choisis une plante et trace sa zone dans un bac.'))),
-      conflits ? h('div', { class: 'alerte' }, `⚠️ ${conflits} zone${conflits > 1 ? 's' : ''} ne respecte${conflits > 1 ? 'nt' : ''} pas la rotation.`) : null,
+      conflits ? h('div', { class: 'alerte' }, [Icone('alerte', 16), ` ${conflits} zone${conflits > 1 ? 's' : ''} ne respecte${conflits > 1 ? 'nt' : ''} pas la rotation.`]) : null,
       h('div', { class: 'bloc-terrain' },
         h('h4', {}, 'Terrain et soleil'),
         App.etat.geo
-          ? h('p', {}, '📍 ', App.etat.geo.parcelles.map((q) => `${q.commune} ${q.section.replace(/^0+/, '')} ${Number(q.numero)}`).join(', '),
+          ? h('p', {}, [Icone('lieu', 16), ' '], App.etat.geo.parcelles.map((q) => `${q.commune} ${q.section.replace(/^0+/, '')} ${Number(q.numero)}`).join(', '),
             h('span', { class: 'sous' }, ` · ${App.etat.geo.parcelles.reduce((s, q) => s + (q.surface || 0), 0)} m²`))
           : h('p', { class: 'note' }, 'Importe ta parcelle cadastrale : le plan prend sa forme et son orientation réelles, et l\'app récupère les bâtiments et arbres voisins pour calculer les ombres.'),
         h('div', { class: 'boutons' },
-          h('button', { class: 'bouton petit', onclick: () => Terrain.modalParcelle() }, App.etat.geo ? '📍 Changer de parcelle' : '📍 Importer ma parcelle'),
-          h('button', { class: 'bouton petit', onclick: () => { ed.soleil = true; Terrain.calculerSoleil(); } }, App.soleil ? (Terrain.aJour() ? '☀️ Recalculer' : '☀️ Recalculer (obstacles modifiés)') : '☀️ Calculer l\'ensoleillement')),
+          h('button', { class: 'bouton petit', onclick: () => Terrain.modalParcelle() }, App.etat.geo ? [Icone('lieu', 16), ' Changer de parcelle'] : [Icone('lieu', 16), ' Importer ma parcelle']),
+          h('button', { class: 'bouton petit', onclick: () => { ed.soleil = true; Terrain.calculerSoleil(); } }, App.soleil ? (Terrain.aJour() ? [Icone('soleil', 16), ' Recalculer'] : [Icone('soleil', 16), ' Recalculer (obstacles modifiés)']) : [Icone('soleil', 16), ' Calculer l\'ensoleillement'])),
         App.soleil ? h('p', { class: 'note' }, `Calculé le ${U.fmtDateLongue(new Date(App.soleil.calcule))} avec ${App.soleil.nbObstacles || 0} obstacle${App.soleil.nbObstacles > 1 ? 's' : ''} dessiné${App.soleil.nbObstacles > 1 ? 's' : ''}.`) : null,
         h('p', { class: 'note' }, "L'ombre vient uniquement de ce que tu dessines dans la section Ombre (bâtiments, murs, clôtures, haies, arbres), avec leur hauteur. Pense aussi aux bâtiments et grands arbres des voisins : tu peux les dessiner hors de ta parcelle."),
-        h('button', { class: 'bouton petit primaire', onclick: () => Auto.ouvrir() }, '🪄 Arrangement automatique')),
+        h('button', { class: 'bouton petit primaire', onclick: () => Auto.ouvrir() }, [Icone('baguette', 16), ' Arrangement automatique'])),
       Object.keys(parFamille).length ? h('div', {}, h('h4', {}, 'Familles (rotation)'),
         h('ul', { class: 'legende' }, Object.entries(parFamille).map(([f, n]) =>
           h('li', {}, h('span', { class: 'pastille', style: { background: FAMILLES[f].c } }), `${FAMILLES[f].n} : ${n}`)))) : null,

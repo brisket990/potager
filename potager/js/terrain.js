@@ -101,7 +101,7 @@
       h('h3', {}, 'Parcelles choisies'), liste,
       h('div', { class: 'boutons' }, valider));
     majListe();
-    const fermer = App.modal('📍 Ma parcelle cadastrale', contenu, true);
+    const fermer = App.modal('Ma parcelle cadastrale', contenu, true);
   }
 
   // ---------- Calcul ----------
@@ -225,13 +225,13 @@
     const v = Soleil.verdict(p, men, occ, segs);
     if (!v) return null;
     const txt = {
-      ok: `✅ Assez de soleil : ${v.moyenne.toFixed(1).replace('.', ',')} h/jour en moyenne pendant ${v.crit.texte} (besoin ${v.besoin} h).`,
+      ok: [Icone('ok', 16), ` Assez de soleil : ${v.moyenne.toFixed(1).replace('.', ',')} h/jour en moyenne pendant ${v.crit.texte} (besoin ${v.besoin} h).`],
       juste: `🟠 Juste : ${v.moyenne.toFixed(1).replace('.', ',')} h/jour pendant ${v.crit.texte} pour un besoin de ${v.besoin} h. Ça poussera, avec une récolte plus faible.`,
-      insuffisant: `⚠️ Pas assez de soleil : ${v.moyenne.toFixed(1).replace('.', ',')} h/jour pendant ${v.crit.texte} pour un besoin de ${v.besoin} h.`,
+      insuffisant: [Icone('alerte', 16), ` Pas assez de soleil : ${v.moyenne.toFixed(1).replace('.', ',')} h/jour pendant ${v.crit.texte} pour un besoin de ${v.besoin} h.`],
     }[v.niveau];
     const faibles = v.faibles.length && v.niveau !== 'ok' ? ` Semaines trop sombres : ${fmtDate(v.faibles[0].date)} → ${fmtDate(v.faibles[v.faibles.length - 1].date)}.` : '';
     return h('div', { class: 'bloc-soleil' },
-      h('h4', {}, '☀️ Ensoleillement'),
+      h('h4', {}, [Icone('soleil', 16), ' Ensoleillement']),
       courbeCulture(p, men, occ, v),
       h('p', { class: 'verdict verdict-' + v.niveau }, txt, faibles),
       v.trop ? h('p', { class: 'note' }, 'Un peu d\'ombre l\'après-midi en plein été lui éviterait de monter en graines.') : null,

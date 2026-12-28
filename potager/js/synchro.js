@@ -16,6 +16,7 @@
     derniere: null,
     noms: {},                            // id utilisateur → prénom
     code: null,                          // code reçu par un lien d'invitation
+    jetonMdp: null,                      // jeton reçu par le lien « mot de passe oublié »
   };
 
   const clone = (x) => (x === undefined ? undefined : JSON.parse(JSON.stringify(x)));
@@ -32,11 +33,15 @@
   const sauverAuth = () => { if (S.auth) stock.ecrire('pb_auth', S.auth); else localStorage.removeItem('pb_auth'); };
   const partage = (etat) => { const d = clone(etat); for (const k of LOCAL) delete d[k]; return d; };
 
-  // Lien d'invitation : …/#code=xxxxx → ouvre les Réglages avec le code prérempli.
-  if (location.hash.startsWith('#code=')) {
-    S.code = nettoyerCode(location.hash.slice(6));
-    history.replaceState(null, '', '#reglages');
+  // Liens reçus : …/#code=xxxxx (invitation) et …/#mdp=xxxxx (nouveau mot de passe) ouvrent la page Compte.
+  // Le jeton est retiré de l'adresse tout de suite : il ne reste pas dans l'historique du navigateur.
+  function lireLien() {
+    const m = location.hash.match(/^#(code|mdp)=(.+)$/);
+    if (!m) return;
+    if (m[1] === 'code') S.code = nettoyerCode(m[2]); else S.jetonMdp = m[2];
+    history.replaceState(null, '', '#compte');
   }
+  lireLien();
 
   // ---------- Serveur ----------
   async function api(methode, chemin, corps, form) {
@@ -54,10 +59,13 @@
 
   function messageErreur(d, status) {
     const champs = (d && d.data) || {};
+    if (champs.token) return 'Ce lien a expiré ou a déjà servi : demande-en un nouveau.';
+    if (champs.oldPassword) return "Le mot de passe actuel n'est pas le bon.";
     if (champs.email) return champs.email.code === 'validation_not_unique' ? 'Cette adresse e-mail a déjà un compte : connecte-toi plutôt.' : 'Adresse e-mail invalide.';
     if (champs.password) return 'Le mot de passe doit faire au moins 8 caractères.';
     if (champs.passwordConfirm) return 'Les deux mots de passe ne correspondent pas.';
     if (champs.invitation) return "Code d'invitation inconnu ou expiré.";
+    if (status === 429) return 'Trop de demandes : réessaie dans quelques minutes.';
     if (status === 401 || status === 403) return 'Accès refusé : reconnecte-toi.';
     return `Le serveur a refusé la demande (erreur ${status}).`;
   }
@@ -80,6 +88,28 @@
     catch (e) { throw e.status === 400 && !Object.keys((e.data && e.data.data) || {}).length ? new Error("Code d'invitation inconnu ou expiré.") : e; }
     await connexion(email, mdp);
     await rejoindre(code);
+  }
+
+  // Mot de passe oublié : le serveur envoie un e-mail avec un lien …/#mdp=<jeton> (valable un temps limité).
+  // Il répond pareil que l'adresse existe ou non, et ne dit pas si l'e-mail est vraiment parti.
+  const demanderMdp = (email) => api('POST', '/api/collections/users/request-password-reset', { email });
+
+  // Adresse e-mail contenue dans le jeton (partie centrale, en base64url).
+  function emailDuJeton(jeton) {
+    try { return JSON.parse(atob(jeton.split('.')[1].replace(/-/g, '+').replace(/_/g, '/'))).email || ''; } catch { return ''; }
+  }
+  async function nouveauMdp(jeton, mdp) {
+    S.auth = null;
+    await api('POST', '/api/collections/users/confirm-password-reset', { token: jeton, password: mdp, passwordConfirm: mdp });
+    S.jetonMdp = null;
+    await connexion(emailDuJeton(jeton), mdp);
+  }
+  // Changer de mot de passe déconnecte tous les appareils : on se reconnecte ici avec le nouveau.
+  async function changerMdp(ancien, mdp) {
+    const { email } = S.auth.record;
+    await api('PATCH', '/api/collections/users/records/' + moi(), { oldPassword: ancien, password: mdp, passwordConfirm: mdp });
+    await connexion(email, mdp);
+    if (S.meta) abonner();
   }
 
   // Nom affiché dans le journal (« par … »), la liste des membres et les messages du Jardinier.
@@ -110,7 +140,7 @@
     fermerFlux();
     S.auth = null; sauverAuth();
     majStatut('session');
-    App.toast('Ta session a expiré : reconnecte-toi dans les Réglages pour reprendre la synchronisation.', true);
+    App.toast('Ta session a expiré : reconnecte-toi (page Compte) pour reprendre la synchronisation.', true);
   }
 
   async function apresConnexion() {
@@ -378,21 +408,21 @@
   }
 
   // ---------- Affichage ----------
-  const STATUTS = { ok: ['☁️', 'Synchronisé'], envoi: ['🔄', 'Envoi…'], 'hors-ligne': ['⚠️', 'Hors ligne'], session: ['🔒', 'Reconnexion'] };
+  const STATUTS = { ok: ['nuage', 'Synchronisé'], envoi: ['envoi', 'Envoi…'], 'hors-ligne': ['horsLigne', 'Hors ligne'], session: ['verrou', 'Se reconnecter'], local: ['compte', 'Se connecter'] };
 
   function indicateur() {
-    const s = STATUTS[S.statut];
-    if (!s || (!S.meta && S.statut !== 'session')) return h('span', { class: 'synchro-statut' });
-    return h('button', { class: 'lien synchro-statut', title: texteStatut(), onclick: () => App.aller('reglages') }, s[0], ' ', h('span', { class: 'synchro-mot' }, s[1]));
+    const cle = S.statut === 'session' ? 'session' : S.auth && S.meta ? S.statut : 'local';
+    const [ic, nom] = STATUTS[cle] || STATUTS.local, mot = cle === 'local' && S.auth ? 'Mon compte' : nom; // connecté, mais pas encore de potager en ligne
+    return h('a', { class: 'synchro-statut ' + cle, href: '#compte', title: texteStatut() || 'Compte et potager partagé' }, Icone(ic, 18), h('span', { class: 'synchro-mot' }, mot));
   }
 
   function texteStatut() {
     const m = S.meta;
-    if (S.statut === 'session') return '🔒 Session expirée : reconnecte-toi pour reprendre la synchronisation.';
+    if (S.statut === 'session') return 'Session expirée : reconnecte-toi pour reprendre la synchronisation.';
     if (!m) return '';
-    if (S.statut === 'hors-ligne') return `⚠️ Serveur injoignable${m.sale ? ' : tes modifications partiront dès le retour de la connexion' : ''}.`;
-    if (S.statut === 'envoi' || m.sale) return '🔄 Synchronisation en cours…';
-    return '✓ À jour' + (S.derniere ? ` (${S.derniere.toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' })})` : '');
+    if (S.statut === 'hors-ligne') return `Serveur injoignable${m.sale ? ' : tes modifications partiront dès le retour de la connexion' : ''}.`;
+    if (S.statut === 'envoi' || m.sale) return 'Synchronisation en cours…';
+    return 'À jour' + (S.derniere ? ` (${S.derniere.toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' })})` : '');
   }
 
   function majStatut(s) {
@@ -407,73 +437,129 @@
     bouton.disabled = true;
     try { await fn(); } catch (e) { App.toast(e.message, true); } finally { bouton.disabled = false; }
   }
-  const formulaire = (champs, libelle, fn) => {
-    const bouton = h('button', { class: 'bouton primaire', type: 'submit' }, libelle);
-    return h('form', { class: 'form-compte', onsubmit: (e) => { e.preventDefault(); lancer(bouton, fn); } }, champs, bouton);
+  // Formulaire : l'erreur s'affiche sous les champs, là où on regarde.
+  const formulaire = (champs, libelle, fn, plein = false) => {
+    const bouton = h('button', { class: 'bouton primaire' + (plein ? ' plein' : ''), type: 'submit' }, libelle);
+    const erreur = h('p', { class: 'erreur', role: 'alert', hidden: true });
+    return h('form', { class: 'form-compte', oninput: () => { erreur.hidden = true; }, onsubmit: async (e) => {
+      e.preventDefault();
+      bouton.disabled = true; erreur.hidden = true;
+      try { await fn(); } catch (err) { erreur.textContent = err.message; erreur.hidden = false; }
+      bouton.disabled = false;
+    } }, champs, erreur, bouton);
   };
   const champ = (libelle, attrs) => {
-    const input = h('input', attrs);
-    return [h('label', { class: 'champ' }, libelle, input), input];
+    const [el, input] = attrs.type === 'password' ? Jardin.champMdp(attrs) : (() => { const x = h('input', attrs); return [x, x]; })();
+    return [h('label', { class: 'champ' }, libelle, el), input];
   };
+  const EMAIL = { type: 'email', required: true, autocomplete: 'username', autocapitalize: 'none', autocorrect: 'off', spellcheck: 'false', inputmode: 'email' };
 
-  function carte() {
-    const el = h('section', { class: 'carte compte' });
+  // Page Compte. Selon la situation : lien « mot de passe oublié », connexion, choix du potager, ou potager partagé.
+  let ecran = 'connexion', emailSaisi = '';
+  function vue() {
+    const el = h('div', { class: 'page compte' });
     remplir(el);
     return el;
   }
-
   function remplir(el) {
-    const titre = h('h2', {}, '👥 Compte et potager partagé');
     el.replaceChildren();
-    U.ajouter(el, [titre, !S.auth ? vueConnexion(el) : !S.meta ? vueSansJardin(el) : vueJardin(el)]);
+    U.ajouter(el, [S.jetonMdp ? vueNouveauMdp(el) : !S.auth ? (ecran === 'oubli' ? vueOubli(el) : vueConnexion(el)) : !S.meta ? vueSansJardin(el) : vueJardin(el)]);
   }
+  const aller = (el, e) => { ecran = e; remplir(el); const c = el.querySelector('input'); if (c) c.focus(); };
+  const cadre = (titre, sous, ...contenu) => h('section', { class: 'carte carte-connexion' }, h('h1', {}, titre), sous ? h('p', { class: 'note' }, sous) : null, contenu);
 
   function vueConnexion(el) {
-    const [lEmail, email] = champ('E-mail', { type: 'email', required: true, autocomplete: 'username' });
+    const [lEmail, email] = champ('E-mail', { ...EMAIL, value: emailSaisi });
     const [lMdp, mdp] = champ('Mot de passe', { type: 'password', required: true, autocomplete: 'current-password' });
-    const fConnexion = formulaire([lEmail, lMdp], 'Se connecter', async () => {
+    const fConnexion = formulaire([lEmail, lMdp,
+      h('button', { class: 'lien', type: 'button', onclick: () => { emailSaisi = email.value.trim(); aller(el, 'oubli'); } }, 'Mot de passe oublié ?')], 'Se connecter', async () => {
       await connexion(email.value.trim(), mdp.value);
       await apresConnexion();
-    });
+    }, true);
 
     const [lNom, nom] = champ('Prénom', { required: true, maxlength: 60, autocomplete: 'given-name' });
-    const [lEmail2, email2] = champ('E-mail', { type: 'email', required: true, autocomplete: 'username' });
+    const [lEmail2, email2] = champ('E-mail', EMAIL);
     const [lMdp2, mdp2] = champ('Mot de passe (8 caractères minimum)', { type: 'password', required: true, minlength: 8, autocomplete: 'new-password' });
-    const [lCode, code] = champ("Code d'invitation", { required: true, value: S.code ? formatCode(S.code) : '', placeholder: 'xxxxx-xxxxx-xxxxx', autocomplete: 'off' });
+    const [lCode, code] = champ("Code d'invitation", { required: true, value: S.code ? formatCode(S.code) : '', placeholder: 'xxxxx-xxxxx-xxxxx', autocomplete: 'off', autocapitalize: 'none', spellcheck: 'false' });
     const fInscription = formulaire([lNom, lEmail2, lMdp2, lCode], 'Créer mon compte', async () => {
       await inscription({ nom: nom.value.trim(), email: email2.value.trim(), mdp: mdp2.value, code: nettoyerCode(code.value) });
       App.toast(S.meta ? `Bienvenue dans le potager « ${S.meta.nom} » !` : 'Compte créé.');
       App.rendre();
-    });
+    }, true);
 
     const fServeur = h('input', { value: S.serveur, 'aria-label': 'Adresse du serveur' });
-    return [
-      S.meta
-        ? h('p', { class: S.statut === 'session' ? 'avertissement' : 'note' }, S.statut === 'session' ? '🔒 Ta session a expiré : r' : 'R',
-          `econnecte-toi pour synchroniser le potager « ${S.meta.nom} ». Tes modifications sont gardées en attendant.`)
-        : h('p', { class: 'note' }, 'Avec un compte, tu retrouves ton potager sur tous tes appareils et tu peux le partager. Sans compte, tout reste dans ce navigateur.'),
+    return cadre(S.meta ? 'Se reconnecter' : 'Connexion',
+      S.meta ? `Reconnecte-toi pour synchroniser le potager « ${S.meta.nom} ». Tes modifications sont gardées en attendant.`
+        : 'Avec un compte, tu retrouves ton potager sur tous tes appareils et tu peux le partager. Sans compte, tout reste dans ce navigateur.',
       fConnexion,
-      h('details', { class: 'plier', open: !!S.code }, h('summary', {}, "Créer un compte avec un code d'invitation"),
-        h('p', { class: 'note' }, "Le code t'est donné par la personne qui t'invite dans son potager."), fInscription),
-      h('details', { class: 'plier sous' }, h('summary', {}, 'Adresse du serveur'),
-        h('div', { class: 'ligne-champ' }, fServeur, h('button', { class: 'bouton petit', onclick: () => {
+      h('details', { class: 'plier', open: !!S.code }, h('summary', {}, "J'ai un code d'invitation"),
+        h('p', { class: 'note' }, "Il t'est donné par la personne qui t'invite dans son potager."), fInscription),
+      h('details', { class: 'plier' }, h('summary', {}, 'Adresse du serveur'),
+        h('div', { class: 'ligne-champ' }, fServeur, h('button', { class: 'bouton', onclick: () => {
           S.serveur = fServeur.value.trim().replace(/\/+$/, '') || SERVEUR_DEFAUT;
           stock.ecrire('serveur', S.serveur);
           App.toast('Adresse du serveur enregistrée.');
-        } }, 'Enregistrer'))),
-    ];
+        } }, 'Enregistrer'))));
+  }
+
+  function vueOubli(el) {
+    const [lEmail, email] = champ('E-mail de ton compte', { ...EMAIL, value: emailSaisi });
+    const retour = () => h('button', { class: 'bouton plein', type: 'button', onclick: () => aller(el, 'connexion') }, 'Retour à la connexion');
+    return cadre('Mot de passe oublié', 'On t\'envoie un e-mail avec un lien pour en choisir un nouveau.',
+      formulaire(lEmail, 'Recevoir le lien', async () => {
+        emailSaisi = email.value.trim();
+        await demanderMdp(emailSaisi);
+        el.replaceChildren(cadre('Regarde ta boîte mail', null,
+          h('p', {}, 'Si ', h('strong', {}, emailSaisi), ' a un compte, un e-mail vient de partir. Ouvre le lien qu\'il contient pour choisir ton nouveau mot de passe.'),
+          h('p', { class: 'note' }, "Rien après quelques minutes ? Regarde dans les indésirables. Si rien n'arrive jamais, l'envoi d'e-mails n'est pas encore réglé sur le serveur : la personne qui s'en occupe peut aussi te choisir un nouveau mot de passe."),
+          retour()));
+      }, true), retour());
+  }
+
+  function vueNouveauMdp(el) {
+    const email = emailDuJeton(S.jetonMdp);
+    const [lMdp, mdp] = champ('Nouveau mot de passe (8 caractères minimum)', { type: 'password', required: true, minlength: 8, autocomplete: 'new-password' });
+    return cadre('Nouveau mot de passe', email ? `Pour le compte ${email}.` : null,
+      formulaire([h('input', { type: 'email', value: email, autocomplete: 'username', hidden: true, tabindex: -1 }), lMdp], 'Enregistrer et me connecter', async () => {
+        await nouveauMdp(S.jetonMdp, mdp.value);
+        ecran = 'connexion';
+        await apresConnexion();
+        App.toast('Mot de passe changé, te voilà connecté.');
+      }, true),
+      h('button', { class: 'bouton plein', type: 'button', onclick: () => { S.jetonMdp = null; emailSaisi = email; aller(el, 'oubli'); } }, 'Demander un nouveau lien'));
+  }
+
+  // Changer de mot de passe en étant connecté (ou recevoir un lien si l'actuel est oublié).
+  function formMdp(el) {
+    const [lAncien, ancien] = champ('Mot de passe actuel', { type: 'password', required: true, autocomplete: 'current-password' });
+    const [lMdp, mdp] = champ('Nouveau mot de passe (8 caractères minimum)', { type: 'password', required: true, minlength: 8, autocomplete: 'new-password' });
+    const lien = h('button', { class: 'lien', type: 'button', onclick: () => lancer(lien, async () => {
+      await demanderMdp(S.auth.record.email);
+      App.toast(`E-mail demandé pour ${S.auth.record.email} : ouvre le lien qu'il contient.`);
+    }) }, "Je ne connais plus l'actuel : recevoir un lien par e-mail");
+    return h('details', { class: 'plier' }, h('summary', {}, 'Changer mon mot de passe'),
+      h('p', { class: 'note' }, 'Tes autres appareils te demanderont de te reconnecter.'),
+      formulaire([lAncien, lien, lMdp], 'Changer le mot de passe', async () => {
+        await changerMdp(ancien.value, mdp.value);
+        App.toast('Mot de passe changé.');
+        remplir(el);
+      }));
   }
 
   function formNom(el) {
     const nom = h('input', { value: prenom(S.auth.record), maxlength: 60, required: true, autocomplete: 'nickname', 'aria-label': 'Ton nom' });
     return [
-      h('h3', {}, 'Ton nom'),
+      h('h2', {}, 'Mon compte'),
+      h('p', { class: 'note' }, S.auth.record.email),
+      h('h3', {}, 'Mon nom'),
       h('p', { class: 'note' }, 'Affiché dans le journal (« par … »), dans la liste des membres et par le Jardinier sur Telegram.'),
       formulaire(h('div', { class: 'ligne-champ' }, nom), 'Enregistrer', async () => {
         await changerNom(nom.value);
         App.toast('Nom enregistré.');
         remplir(el);
       }),
+      formMdp(el),
+      h('div', { class: 'boutons' }, h('button', { class: 'bouton', onclick: () => { deconnexion(); App.rendre(); } }, Icone('sortie', 18), 'Se déconnecter')),
     ];
   }
 
@@ -481,7 +567,7 @@
     const liste = h('div');
     mesJardins().then((js) => {
       if (!js.length) return;
-      liste.replaceChildren(h('h3', {}, 'Mes potagers en ligne'), h('ul', { class: 'liste-membres' }, js.map((j) => {
+      liste.replaceChildren(h('h2', {}, 'Mes potagers en ligne'), h('ul', { class: 'liste-membres' }, js.map((j) => {
         const b = h('button', { class: 'bouton petit', onclick: () => lancer(b, async () => {
           if (!remplacerDonneesLocales(j.nom)) return;
           await lier(j.id);
@@ -494,24 +580,24 @@
     const nom = h('input', { value: `Potager de ${prenom(S.auth.record)}`, maxlength: 80, required: true, 'aria-label': 'Nom du potager' });
     const code = h('input', { value: S.code ? formatCode(S.code) : '', placeholder: 'xxxxx-xxxxx-xxxxx', required: true, 'aria-label': "Code d'invitation" });
     return [
-      h('p', {}, 'Connecté : ', h('strong', {}, S.auth.record.email)),
-      formNom(el),
+      h('div', { class: 'page-tete' }, h('h1', {}, 'Compte')),
+      h('div', { class: 'deux-blocs' }, h('section', { class: 'carte' },
       liste,
-      h('h3', {}, 'Mettre mon potager en ligne'),
+      h('h2', {}, 'Mettre mon potager en ligne'),
       h('p', { class: 'note' }, 'Le plan, les graines, le journal et les photos de ce navigateur sont envoyés sur le serveur. Tu pourras ensuite inviter quelqu\'un.'),
       formulaire(h('div', { class: 'ligne-champ' }, nom), 'Créer', async () => {
         await creerJardin(nom.value.trim());
         App.toast(`Potager « ${S.meta.nom} » en ligne.`);
         App.rendre();
       }),
-      h('h3', {}, 'Rejoindre un potager'),
+      h('h2', {}, 'Rejoindre un potager'),
       h('p', { class: 'note' }, 'Avec le code donné par son propriétaire.'),
       formulaire(h('div', { class: 'ligne-champ' }, code), 'Rejoindre', async () => {
         await rejoindre(nettoyerCode(code.value));
         if (S.meta) App.toast(`Bienvenue dans le potager « ${S.meta.nom} » !`);
         App.rendre();
-      }),
-      h('div', { class: 'boutons' }, h('button', { class: 'bouton petit', onclick: () => { deconnexion(); App.rendre(); } }, 'Se déconnecter')),
+      })),
+      h('section', { class: 'carte' }, formNom(el))),
     ];
   }
 
@@ -545,7 +631,7 @@
           h('code', { class: 'code-invitation' }, formatCode(inv.id)),
           h('span', { class: 'sous' }, `valable jusqu'au ${U.fmtDateLongue(lireDate(inv.expire))}`),
           h('div', { class: 'boutons' },
-            h('button', { class: 'bouton petit', onclick: () => navigator.clipboard.writeText(texte).then(() => App.toast('Copié : tu peux le coller dans un message.'), () => App.toast('Copie impossible : recopie le code à la main.', true)) }, '📋 Copier'),
+            h('button', { class: 'bouton petit', onclick: () => navigator.clipboard.writeText(texte).then(() => App.toast('Copié : tu peux le coller dans un message.'), () => App.toast('Copie impossible : recopie le code à la main.', true)) }, [Icone('copier', 16), 'Copier']),
             annuler));
       }));
     }).catch(() => {});
@@ -554,14 +640,13 @@
     const inviter = h('button', { class: 'bouton', onclick: () => lancer(inviter, async () => {
       await api('POST', '/api/collections/invitations/records', { jardin: m.jardin, nom_jardin: m.nom, cree_par: moi(), expire: dansJours(7) });
       await majInvitations();
-    }) }, "➕ Créer un code d'invitation");
+    }) }, [Icone('inviter', 18), "Créer un code d'invitation"]);
 
-    const maintenant = h('button', { class: 'bouton petit', onclick: () => lancer(maintenant, synchroniser) }, '🔄 Synchroniser maintenant');
+    const maintenant = h('button', { class: 'bouton petit', onclick: () => lancer(maintenant, synchroniser) }, [Icone('actualiser', 16), 'Synchroniser maintenant']);
     return [
-      h('p', {}, 'Potager ', h('strong', {}, `« ${m.nom} »`), ' · connecté : ', S.auth.record.email),
-      h('p', { class: 'synchro-texte note' }, texteStatut()),
-      h('h3', {}, 'Membres'), membres,
-      formNom(el),
+      h('div', { class: 'page-tete' }, h('div', {}, h('h1', {}, m.nom), h('p', { class: 'synchro-texte note' }, texteStatut()))),
+      h('div', { class: 'deux-blocs' }, h('section', { class: 'carte' },
+      h('h2', {}, 'Qui jardine ici'), membres,
       proprio ? [
         h('h3', {}, 'Inviter quelqu\'un'),
         h('p', { class: 'note' }, "Le code est valable 7 jours. La personne crée son compte dans l'app avec ce code (ou, si elle a déjà un compte, l'utilise dans « Rejoindre un potager »)."),
@@ -573,8 +658,8 @@
           if (!confirm(`Quitter le potager « ${m.nom} » ? Tu n'y auras plus accès (une copie reste dans ce navigateur).`)) return;
           await quitter();
           App.rendre();
-        }) }, 'Quitter ce potager') : null,
-        h('button', { class: 'bouton petit', onclick: () => { deconnexion(); App.rendre(); } }, 'Se déconnecter')),
+        }) }, 'Quitter ce potager') : null)),
+      h('section', { class: 'carte' }, formNom(el))),
     ];
   }
 
@@ -592,7 +677,7 @@
   }
 
   window.Synchro = {
-    demarrer, carte, indicateur, photo, supprimerPhoto, fusionner,
+    demarrer, vue, indicateur, lireLien, photo, supprimerPhoto, fusionner,
     // Appelé à chaque enregistrement local : l'envoi part quelques instants après la dernière modification.
     modifie() {
       if (!S.meta) return;
@@ -603,7 +688,7 @@
     connecte: () => !!(S.auth && S.meta),
     nomJardin: () => S.meta && S.meta.nom,
     // Pour l'appli Android (appli/), qui a ses propres écrans de compte.
-    connexion, mesJardins, lier, deconnexion, texteStatut, changerNom,
+    connexion, mesJardins, lier, deconnexion, texteStatut, changerNom, demanderMdp,
     statut: () => S.statut,
     prenom: () => (S.auth ? prenom(S.auth.record) : null),
     serveur: () => S.serveur,

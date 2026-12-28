@@ -1,0 +1,123 @@
+/* Thème commun au site et à l'appli Android : polices, couleurs (clair / sombre), frise de l'année, ciel.
+ * Copié dans l'appli par appli/preparer.mjs : ne modifier que cet original.
+ * Polices Bricolage Grotesque et Figtree : licence libre SIL OFL 1.1. */
+@font-face { font-family: "Bricolage Grotesque"; src: url("../polices/bricolage-grotesque.woff2") format("woff2"); font-weight: 200 800; font-display: swap; }
+@font-face { font-family: "Figtree"; src: url("../polices/figtree.woff2") format("woff2"); font-weight: 300 900; font-display: swap; }
+
+:root {
+  color-scheme: light dark;
+  --police: "Figtree", system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  --police-titre: "Bricolage Grotesque", "Figtree", system-ui, sans-serif;
+  --emoji: "Segoe UI Emoji", "Apple Color Emoji", "Noto Color Emoji", sans-serif;
+
+  --fond: light-dark(#edf1ea, #0e1511);
+  --surface: light-dark(#fdfefc, #17201b);
+  --surface-2: light-dark(#f2f5ef, #1f2a24);
+  --texte: light-dark(#15231a, #e7eee8);
+  --doux: light-dark(#53625a, #a9b7ad);
+  --discret: light-dark(#6b796f, #87958b);
+  --bord: light-dark(#dbe3d7, #2b3830);
+  --bord-champ: light-dark(#8b998f, #66756b);
+  --primaire: light-dark(#1d6540, #8bd3a6);
+  --primaire-2: light-dark(#2b7d53, #6cc18d);
+  --primaire-clair: light-dark(#dcefe1, #1d3628);
+  --sur-primaire: light-dark(#ffffff, #0c1a12);
+  --sombre: light-dark(#123324, #0a120d);       /* colonne de navigation */
+  --sombre-2: light-dark(#1d4a35, #18271f);
+  --souci: #f6b73c;                              /* jaune du souci, pour ce qui est actif sur fond sombre */
+  --accent: light-dark(#a04c08, #efab63);
+  --accent-clair: light-dark(#fcecd6, #3a2b19);
+  --alerte: light-dark(#b0261d, #f3a59c);
+  --alerte-clair: light-dark(#fbe6e3, #3f201d);
+  --info: light-dark(#1f5b8c, #9fc8ee);
+  --info-clair: light-dark(#e1edf7, #1a2c3c);
+  --ombre: 0 1px 2px light-dark(rgb(21 35 26 / 0.06), rgb(0 0 0 / 0.3)), 0 6px 20px light-dark(rgb(21 35 26 / 0.05), rgb(0 0 0 / 0.22));
+  --ombre-forte: 0 16px 48px light-dark(rgb(21 35 26 / 0.22), rgb(0 0 0 / 0.6));
+  --rayon: 18px;
+  --rayon-petit: 11px;
+
+  font-family: var(--police);
+  color: var(--texte);
+  line-height: 1.5;
+}
+/* Navigateurs d'avant 2024 (vieille tablette) : pas de light-dark(), donc couleurs claires seulement. */
+@supports not (color: light-dark(#000, #fff)) {
+  :root {
+    color-scheme: light;
+    --fond: #edf1ea; --surface: #fdfefc; --surface-2: #f2f5ef; --texte: #15231a; --doux: #53625a;
+    --discret: #6b796f; --bord: #dbe3d7; --bord-champ: #8b998f; --primaire: #1d6540; --primaire-2: #2b7d53;
+    --primaire-clair: #dcefe1; --sur-primaire: #ffffff; --sombre: #123324; --sombre-2: #1d4a35;
+    --accent: #a04c08; --accent-clair: #fcecd6; --alerte: #b0261d; --alerte-clair: #fbe6e3; --info: #1f5b8c;
+    --info-clair: #e1edf7;
+    --ombre: 0 6px 20px rgb(21 35 26 / 0.07); --ombre-forte: 0 16px 48px rgb(21 35 26 / 0.22);
+  }
+}
+/* Choix fait dans Réglages → Apparence (sinon, on suit l'appareil). */
+:root:has(> head > meta[name="color-scheme"][content="light"]) { color-scheme: light; }
+:root:has(> head > meta[name="color-scheme"][content="dark"]) { color-scheme: dark; }
+
+*, *::before, *::after { box-sizing: border-box; }
+[hidden] { display: none !important; }
+button, input, select, textarea { font: inherit; color: inherit; }
+button { cursor: pointer; }
+h1, h2, h3 { font-family: var(--police-titre); text-wrap: balance; }
+.icone { flex: none; display: inline-block; vertical-align: -0.2em; }
+:focus-visible { outline: 3px solid light-dark(#1f5b8c, #9fc8ee); outline-offset: 2px; }
+
+/* ---------- Ciel : météo du jour ---------- */
+.ciel {
+  --haut: #2f6f9f; --bas: #2f7d6b;
+  position: relative; isolation: isolate; overflow: hidden;
+  border-radius: calc(var(--rayon) + 6px); color: #fff;
+  background: linear-gradient(165deg, var(--haut), var(--bas));
+}
+.ciel.nuages { --haut: #46647a; --bas: #3c6a5e; }
+.ciel.pluie { --haut: #36536b; --bas: #2c5a55; }
+.ciel.neige { --haut: #4a6c8f; --bas: #46707c; }
+.ciel.orage { --haut: #393f5c; --bas: #30514f; }
+/* Deux collines au pied du ciel. */
+.ciel::before, .ciel::after { content: ""; position: absolute; z-index: -1; border-radius: 50%; }
+.ciel::before { width: 90%; height: 160px; left: -18%; bottom: -112px; background: rgb(12 40 27 / 0.34); }
+.ciel::after { width: 95%; height: 190px; right: -22%; bottom: -138px; background: rgb(12 40 27 / 0.46); }
+.ciel-temp { display: flex; align-items: center; gap: 14px; }
+.ciel-ic { font-family: var(--emoji); font-size: 3rem; line-height: 1; }
+.ciel-degres { font-family: var(--police-titre); font-weight: 700; font-size: 3.2rem; line-height: 1; letter-spacing: -0.03em; font-variant-numeric: tabular-nums; }
+.ciel-degres small { font-size: 0.42em; font-weight: 600; opacity: 0.85; letter-spacing: 0; }
+.ciel-jours { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(48px, 1fr); gap: 4px; }
+.ciel-jour { display: flex; flex-direction: column; align-items: center; gap: 1px; padding: 8px 2px; border-radius: 12px; font-size: 0.86rem; font-variant-numeric: tabular-nums; }
+.ciel-jour .j { font-weight: 600; text-transform: capitalize; }
+.ciel-jour .ic { font-family: var(--emoji); font-size: 1.35rem; }
+.ciel-jour .max { font-weight: 700; }
+.ciel-jour .min { opacity: 0.85; }
+.ciel-jour .eau { font-size: 0.74rem; min-height: 1.3em; opacity: 0.9; }
+.ciel-jour.gel { background: rgb(255 255 255 / 0.2); }
+.ciel-jour:first-child { background: rgb(6 26 18 / 0.28); }
+
+/* ---------- Frise de l'année : gel, chaleur du sol, aujourd'hui ---------- */
+.frise { position: relative; padding-top: 34px; }
+.frise-cadre { position: relative; height: 116px; border-radius: 14px; overflow: hidden; background: var(--info-clair); }
+.frise-sansgel { position: absolute; top: 0; bottom: 0; background: var(--primaire-clair); }
+.frise-courbe { position: absolute; inset: 0; width: 100%; height: 100%; }
+.frise-courbe .aire { fill: light-dark(rgb(246 183 60 / 0.42), rgb(246 183 60 / 0.24)); }
+.frise-courbe .trait { fill: none; stroke: light-dark(#c98508, #f6b73c); stroke-width: 2.5; vector-effect: non-scaling-stroke; }
+.frise-mois { display: grid; grid-template-columns: repeat(12, 1fr); margin-top: 6px; font-size: 0.8rem; font-weight: 600; color: var(--doux); text-align: center; }
+.frise-mois .courant { color: var(--primaire); }
+.frise-limite { position: absolute; top: 0; bottom: 0; width: 0; border-left: 2px dashed var(--info); }
+.frise-ajd { position: absolute; top: 0; height: 150px; width: 0; border-left: 2px solid var(--texte); }
+.frise-ajd span { position: absolute; top: 0; padding: 3px 10px; border-radius: 99px; background: var(--texte); color: var(--fond); font-size: 0.78rem; font-weight: 700; white-space: nowrap; transform: translateX(-50%); }
+.frise-ajd.debut span { transform: translateX(-12px); }
+.frise-ajd.fin span { transform: translateX(calc(-100% + 12px)); }
+.frise-legende { display: flex; flex-wrap: wrap; gap: 6px 18px; margin: 14px 0 0; font-size: 0.88rem; color: var(--doux); }
+.frise-legende b { color: var(--texte); font-weight: 650; }
+@media (max-width: 560px) {
+  .frise-mois { font-size: 0.7rem; }
+}
+
+/* ---------- Mot de passe ---------- */
+.mdp { position: relative; display: block; }
+.mdp input { width: 100%; padding-right: 52px !important; }
+.mdp button { position: absolute; right: 4px; top: 50%; translate: 0 -50%; display: grid; place-items: center; width: 42px; height: 42px; border: 0; border-radius: 9px; background: none; color: var(--doux); }
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { animation-duration: 0.01ms !important; transition-duration: 0.01ms !important; }
+}

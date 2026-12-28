@@ -235,52 +235,79 @@
     setTimeout(fermer, action ? 9000 : 3500);
   };
 
+  // Fenêtre : le reste de la page est inactif tant qu'elle est ouverte, et le focus revient d'où il venait.
   App.modal = (titre, contenu, large = false) => {
-    const fermer = () => { fond.remove(); document.removeEventListener('keydown', echap); };
-    const echap = (e) => { if (e.key === 'Escape') fermer(); };
-    const fond = h('div', { class: 'modal-fond', onclick: (e) => { if (e.target === fond) fermer(); } },
-      h('div', { class: 'modal' + (large ? ' large' : ''), role: 'dialog', 'aria-label': titre },
-        h('div', { class: 'modal-tete' }, h('h2', {}, titre), h('button', { class: 'bouton-icone', onclick: fermer, 'aria-label': 'Fermer' }, '✕')),
+    const avant = document.activeElement, racine = document.getElementById('app');
+    const fermer = () => {
+      fond.remove(); document.removeEventListener('keydown', echap);
+      if (!document.querySelector('.modal-fond')) racine.inert = false;
+      if (avant && avant.isConnected) avant.focus({ preventScroll: true });
+    };
+    const echap = (e) => { if (e.key === 'Escape' && fond === [...document.querySelectorAll('.modal-fond')].pop()) fermer(); };
+    const croix = h('button', { class: 'bouton-icone', onclick: fermer, 'aria-label': 'Fermer' }, Icone('fermer', 20));
+    let debut = null; // un glissé qui commence dans la fenêtre (sélection de texte) ne la ferme pas
+    const fond = h('div', { class: 'modal-fond', onpointerdown: (e) => { debut = e.target; }, onclick: (e) => { if (e.target === fond && debut === fond) fermer(); } },
+      h('div', { class: 'modal' + (large ? ' large' : ''), role: 'dialog', 'aria-modal': 'true', 'aria-label': titre },
+        h('div', { class: 'modal-tete' }, h('h2', {}, titre), croix),
         h('div', { class: 'modal-corps' }, contenu)));
     document.addEventListener('keydown', echap);
     document.body.append(fond);
+    racine.inert = true;
+    croix.focus({ preventScroll: true });
     return fermer;
   };
 
   App.icone = (p, taille) => h('span', { class: 'ic', style: taille ? { fontSize: taille } : null, 'aria-hidden': 'true' }, p.ic || '🌱');
 
-  const ONGLETS = [
-    ['maintenant', '🗓️', 'Maintenant'],
-    ['plan', '📐', 'Plan'],
-    ['graines', '🌰', 'Mes graines'],
-    ['calendrier', '📅', 'Calendrier'],
-    ['plantes', '🌱', 'Plantes'],
-    ['achats', '🛒', 'Achats'],
-    ['journal', '📓', 'Journal'],
-    ['reglages', '⚙️', 'Réglages'],
+  // Sections : adresse, icône, nom, nom court (barre du bas sur téléphone, null = dans « Plus »).
+  const SECTIONS = [
+    ['maintenant', 'aujourdhui', 'Maintenant', 'Maintenant'],
+    ['plan', 'plan', 'Plan', 'Plan'],
+    ['graines', 'graines', 'Mes graines', 'Graines'],
+    ['journal', 'journal', 'Journal', 'Journal'],
+    ['calendrier', 'calendrier', 'Calendrier', null],
+    ['plantes', 'plantes', 'Plantes', null],
+    ['achats', 'achats', 'Achats', null],
+    ['reglages', 'reglages', 'Réglages', null],
   ];
 
   App.aller = (vue) => { location.hash = vue; };
 
+  function menuPlus() {
+    const fermer = App.modal('Plus', h('nav', { class: 'menu-plus', 'aria-label': 'Autres sections', onclick: () => fermer() },
+      [...SECTIONS.filter((x) => !x[3]), ['compte', 'compte', 'Compte']].map(([id, ic, nom]) => h('a', { href: '#' + id }, Icone(ic, 24), nom))));
+  }
+
+  let vueAffichee = null;
   App.rendre = () => {
     App.majPlantesPerso();
     const racine = document.getElementById('app');
     const vue = Vues[App.vue] ? App.vue : 'maintenant';
-    const nav = h('nav', { class: 'onglets', 'aria-label': 'Sections' },
-      ONGLETS.map(([id, ic, nom]) => h('a', { href: '#' + id, class: id === vue ? 'actif' : '', 'aria-current': id === vue ? 'page' : null },
-        h('span', { class: 'onglet-ic', 'aria-hidden': 'true' }, ic), h('span', { class: 'onglet-nom' }, nom))));
-    const entete = h('header', { class: 'entete' },
-      h('div', { class: 'marque' }, h('span', { 'aria-hidden': 'true' }, '🥕'), ' Mon potager'),
-      h('div', { class: 'entete-lieu' },
-        Synchro.indicateur(),
-        App.etat.lieu
-          ? h('button', { class: 'lien', onclick: () => App.aller('reglages') }, '📍 ', App.etat.lieu.nom)
-          : h('button', { class: 'bouton petit primaire', onclick: () => App.aller('reglages') }, '📍 Définir mon lieu')));
-    const contenu = h('main', { class: 'contenu vue-' + vue }, Vues[vue]());
-    racine.replaceChildren(entete, nav, contenu);
+    const lien = ([id, ic, nom], court) => h('a', { href: '#' + id, class: id === vue ? 'actif' : '', 'aria-current': id === vue ? 'page' : null, title: nom }, Icone(ic, 21), h('span', {}, court || nom));
+    const colonne = h('aside', { class: 'colonne' },
+      h('a', { class: 'marque', href: '#maintenant' }, h('span', { class: 'marque-ic', 'aria-hidden': 'true' }, '🥕'), h('span', {}, 'Mon potager')),
+      h('nav', { class: 'sections', 'aria-label': 'Sections' }, SECTIONS.map((x) => lien(x))),
+      h('div', { class: 'colonne-pied' },
+        h('a', { class: 'lieu', href: '#reglages', title: 'Lieu du potager' }, Icone('lieu', 18), h('span', {}, App.etat.lieu ? App.etat.lieu.nom : 'Définir mon lieu')),
+        Synchro.indicateur()));
+    const barre = h('nav', { class: 'barre-bas', 'aria-label': 'Sections' },
+      SECTIONS.filter((x) => x[3]).map((x) => lien(x, x[3])),
+      h('button', { class: SECTIONS.some((x) => x[0] === vue && x[3]) ? '' : 'actif', onclick: menuPlus }, Icone('menu', 21), h('span', {}, 'Plus')));
+    // L'arrivée en douceur ne se joue qu'en changeant de section, pas à chaque mise à jour.
+    const contenu = h('main', { class: 'contenu vue-' + vue + (vue !== vueAffichee ? ' arrive' : '') }, Vues[vue]());
+    vueAffichee = vue;
+    racine.className = 'coque coque-' + vue;
+    racine.replaceChildren(colonne, contenu, barre);
   };
 
-  window.addEventListener('hashchange', () => { App.vue = location.hash.slice(1) || 'maintenant'; App.rendre(); window.scrollTo(0, 0); });
+  window.addEventListener('hashchange', () => { Synchro.lireLien(); App.vue = location.hash.slice(1) || 'maintenant'; App.rendre(); window.scrollTo(0, 0); });
+
+  // Apparence : null = comme l'appareil, sinon 'light' ou 'dark' (préférence de cet appareil).
+  App.theme = () => localStorage.getItem('color-scheme');
+  App.changerTheme = (t) => {
+    if (t) localStorage.setItem('color-scheme', t); else localStorage.removeItem('color-scheme');
+    document.querySelector('meta[name="color-scheme"]').content = t || 'light dark';
+  };
 
   App.demarrer = async () => {
     // Les « zones dégagées » ne servaient qu'à corriger le LiDAR, abandonné depuis.

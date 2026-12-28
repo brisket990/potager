@@ -32,6 +32,38 @@ Règles d'accès :
 
 Ensuite tout se fait dans l'app : créer le potager, générer un code d'invitation, et ta compagne crée son compte avec ce code.
 
+## Mot de passe oublié
+
+PocketBase ne garde pas les mots de passe en clair : personne ne peut « renvoyer » l'ancien, on en choisit un nouveau.
+
+### Tout de suite, sans e-mail
+
+- **Un compte du potager** : tableau de bord (`https://pb.xothiques.duckdns.org/_/`) → collection `users` → ouvrir la ligne du compte → cocher « Change password » → nouveau mot de passe → Save.
+- **Le compte administrateur du tableau de bord** : dans Coolify → service pocketbase → Terminal, taper soi-même (l'emplacement de `pocketbase` peut varier selon l'image) :
+
+  ```bash
+  /app/pocketbase superuser upsert ton@email.fr "nouveau mot de passe" --dir=/app/pb_data
+  ```
+
+### Par e-mail, depuis l'app (à régler une seule fois)
+
+L'app propose « Mot de passe oublié ? » sur l'écran de connexion (site et appli). Pour que l'e-mail parte, le serveur doit connaître une boîte d'envoi :
+
+1. **Boîte d'envoi** : avec Gmail, activer la validation en deux étapes puis créer un « mot de passe d'application » (https://myaccount.google.com/apppasswords). Un compte Brevo gratuit convient aussi.
+2. **Tableau de bord → Settings → Mail settings** : nom et adresse de l'expéditeur, activer « Use SMTP mail server », puis serveur `smtp.gmail.com`, port `465`, identifiant = l'adresse Gmail, mot de passe = le mot de passe d'application, TLS « Always ». Save, puis « Send test email » pour vérifier.
+3. **Modèle de l'e-mail** : collection `users` → ⚙️ → Options → « Default Password reset email template ». Sujet : `Mon potager : nouveau mot de passe`. Contenu :
+
+```html
+<p>Bonjour,</p>
+<p>Voici le lien pour choisir un nouveau mot de passe pour ton potager :</p>
+<p><a href="https://brisket990.github.io/potager/potager/#mdp={TOKEN}">Choisir un nouveau mot de passe</a></p>
+<p>Il ne fonctionne qu'une fois et pendant un temps limité. Si tu n'as rien demandé, ignore cet e-mail : ton mot de passe ne change pas.</p>
+```
+
+Si l'app change d'adresse, corriger le lien ; la fin `#mdp={TOKEN}` doit rester telle quelle. Sans cette étape, l'e-mail contient le lien d'origine de PocketBase, vers sa propre page en anglais.
+
+Le serveur répond toujours « d'accord », même si l'adresse n'a pas de compte ou si l'envoi échoue (pour ne pas révéler qui a un compte) : en cas de doute, regarder Logs dans le tableau de bord. Deux demandes à moins de deux minutes d'intervalle n'envoient qu'un seul e-mail.
+
 ## Crochet `pb_hooks/versions.pb.js`
 
 La règle d'accès vérifie la version, mais pas de façon atomique : deux enregistrements envoyés au même instant avec la même version passeraient tous les deux, et le second effacerait le premier (testé : 21 ajouts perdus sur 48 avec 8 écritures en parallèle ; aucun avec le crochet). Le crochet refait la vérification dans la transaction d'écriture et répond 400 (`data.version = "version_depassee"`) ; l'app et l'agent relisent alors et refusionnent.

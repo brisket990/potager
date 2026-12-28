@@ -1,85 +1,48 @@
-/* Onglets : Maintenant, Mes graines, Calendrier, Plantes, Achats, Journal, Réglages. */
+/* Sections : Maintenant, Mes graines, Calendrier, Plantes, Achats, Journal, Réglages, Compte. */
 (function () {
-  const { h, fmtDate, fmtDateLongue, periode, ajouterJours, aujourdhui, isoDate, lireIso, normaliser, uid, MOIS, MOIS_LONGS, jourDeLAnnee } = U;
+  const { h, fmtDate, fmtDateLongue, periode, ajouterJours, aujourdhui, isoDate, lireIso, normaliser, uid, MOIS, MOIS_LONGS } = U;
   const PP = () => PLANTES_PAR_ID;
-  const JOURS_SEM = ['dim.', 'lun.', 'mar.', 'mer.', 'jeu.', 'ven.', 'sam.'];
-  const SEMIS = new Set(['si', 'sd', 'sa']);
+  const nombre = Jardin.nombre;
 
   // ---------- Outils communs ----------
-  function datesGelAnnee(annee = new Date().getFullYear()) {
-    return { dg: U.dateDuJour(annee, App.ctx.dg), pg: U.dateDuJour(annee, App.ctx.pg) };
-  }
+  // En-tête d'une section : titre, phrase d'explication, boutons à droite.
+  const tete = (titre, sous, ...actions) => h('header', { class: 'page-tete' },
+    h('div', {}, h('h1', {}, titre), sous ? h('p', { class: 'note' }, sous) : null),
+    actions.length ? h('div', { class: 'boutons' }, actions) : null);
+  // Zone vide : ce qui manque, et le bouton pour commencer.
+  const vide = (icone, texte, bouton) => h('div', { class: 'zone-vide' }, Icone(icone, 30), h('p', {}, texte), bouton || null);
+  const boutonVers = (vue, texte) => h('button', { class: 'bouton', onclick: () => App.aller(vue) }, texte);
+
   function meteoProche() {
     if (!App.prev) return null;
-    const ajd = isoDate(aujourdhui());
-    const jours = App.prev.jours.filter((j) => j.date >= ajd);
+    const jours = App.prev.jours.filter((j) => j.date >= isoDate(aujourdhui()));
     const sols = jours.slice(0, 3).map((j) => j.sol).filter((v) => v != null);
-    return {
-      jours,
-      sol: sols.length ? +(sols.reduce((a, b) => a + b, 0) / sols.length).toFixed(1) : null,
-      gels: jours.slice(0, 7).filter((j) => j.tmin <= 0.5),
-      chaleur: jours.slice(0, 7).filter((j) => j.tmax >= 30),
-    };
+    return { sol: sols.length ? +(sols.reduce((a, b) => a + b, 0) / sols.length).toFixed(1) : null, gels: jours.slice(0, 7).filter((j) => j.tmin <= 0.5) };
   }
 
   // Ce qu'il faut faire pour une plante entre deux dates, avec les ajustements météo du moment.
   function conseilsMeteo(p, type, m) {
     if (!m) return null;
-    if (type === 'sd' && m.sol != null && m.sol < p.sol) return `sol encore à ${m.sol} °C (il faut ${p.sol} °C) : attends quelques jours`;
-    if (type === 'sd' && m.sol != null && m.sol >= p.sol) return `sol à ${m.sol} °C : c'est bon`;
-    if (type === 'pl' && p.gel === 'tendre' && m.gels.length) return `gel annoncé le ${fmtDate(lireIso(m.gels[0].date))} : attends ou protège`;
+    if (type === 'sd' && m.sol != null && m.sol < p.sol) return `Sol encore à ${nombre(m.sol)} °C, il faut ${p.sol} °C : attends quelques jours`;
+    if (type === 'sd' && m.sol != null && m.sol >= p.sol) return `Sol à ${nombre(m.sol)} °C : c'est bon`;
+    if (type === 'pl' && p.gel === 'tendre' && m.gels.length) return `Gel annoncé le ${fmtDate(lireIso(m.gels[0].date))} : attends ou protège`;
     return null;
   }
 
-  function tachesPlan(debut, fin) {
-    const res = [];
-    const vus = new Set();
-    const anneeCivile = debut.getFullYear();
-    for (const annee of [anneeCivile, anneeCivile + 1]) {
-      const plan = App.etat.plans[annee];
-      if (!plan) continue;
-      for (const o of plan.objets) {
-        if (o.t !== 'plante') continue;
-        const p = PP()[o.pid];
-        if (!p) continue;
-        const decal = App.decalage(o, plan.objets);
-        for (const s of Calendrier.fenetres(p, App.ctx, annee, decal)) {
-          if (s.fin < debut || s.debut > fin) continue;
-          const cle = `${p.id}|${s.type}|${decal}`;
-          if (vus.has(cle)) continue;
-          vus.add(cle);
-          res.push({ p, s, decal, annee, nb: App.nbPlants(o) });
-        }
-      }
-    }
-    const ordre = { si: 0, sd: 1, sa: 1, pl: 2, rec: 3 };
-    return res.sort((a, b) => ordre[a.s.type] - ordre[b.s.type] || a.s.debut - b.s.debut);
-  }
-
-  // Prochaine action de semis/plantation pour une graine (ses dates retenues si elle en a, sinon le calcul de l'app).
-  function statutSemis(p, g) {
-    const ajd = aujourdhui(), fin = ajouterJours(ajd, 365);
-    const segs = (g && g.periodes && g.periodes.length
-      ? App.periodesGraine(g, ajd, fin).filter((s) => s.type !== 'rec')
-      : Calendrier.actions(p, App.ctx, ajd, fin).filter((s) => SEMIS.has(s.type) || (s.type === 'pl' && (p.achat || 'graine') !== 'graine')))
-      .sort((a, b) => a.debut - b.debut);
-    const maintenant = segs.filter((s) => s.debut <= ajouterJours(ajd, 14) && s.fin >= ajd);
-    const prochain = segs.find((s) => s.debut > ajouterJours(ajd, 14));
-    return { maintenant, prochain };
-  }
-
   function ligneTache(t, m) {
-    const { p, s } = t;
-    const libelle = Calendrier.libelle(s.type, p);
-    const conseil = conseilsMeteo(p, s.type, m);
-    const quand = s.debut <= aujourdhui() ? `jusqu'au ${fmtDate(s.fin)}` : `à partir du ${fmtDate(s.debut)}`;
-    return h('li', { class: 'tache' },
-      h('span', { class: 'pastille', style: { background: Calendrier.couleur(s.type, p) } }),
-      App.icone(p),
-      h('div', {},
-        h('div', {}, h('strong', {}, `${libelle} – ${p.n}`), t.decal ? h('span', { class: 'badge-abri' }, `sous abri`) : null),
-        h('div', { class: 'sous' }, quand, t.nb ? ` · ${t.nb} plant${t.nb > 1 ? 's' : ''}` : ''),
-        conseil ? h('div', { class: 'conseil-meteo' }, '🌡️ ', conseil) : null));
+    const { p, s } = t, faite = Jardin.tacheFaite(t), conseil = faite ? null : conseilsMeteo(p, s.type, m);
+    const libelle = Calendrier.libelle(s.type, p), verbe = s.type === 'rec' ? (p.cat === 'fleur' ? 'À cueillir' : 'À récolter') : libelle;
+    const valider = () => {
+      if (s.type === 'rec') Vues.noter({ type: 'recolte', pid: p.id });
+      else Jardin.noter({ type: Jardin.typeJournal(s.type, p), pid: p.id, note: libelle }, `${libelle} de ${p.n.toLowerCase()} noté au journal.`);
+    };
+    return h('li', { class: 'tache' + (faite ? ' faite' : '') },
+      h('span', { class: 'vignette v-' + s.type }, App.icone(p)),
+      h('div', { class: 'tache-texte' },
+        h('div', {}, h('button', { class: 'nom-lien', onclick: () => Vues.fichePlante(p.id) }, p.n), t.abri ? h('span', { class: 'etiquette' }, 'sous abri') : null),
+        h('div', { class: 'sous' }, faite ? `${libelle} : noté au journal` : `${verbe} ${Jardin.quand(s)}`, t.plants ? `, ${t.plants} plant${t.plants > 1 ? 's' : ''}` : ''),
+        conseil ? h('div', { class: 'conseil-meteo' }, Icone('thermometre', 15), conseil) : null),
+      h('button', { class: 'bouton petit' + (faite ? ' discret' : ''), onclick: valider }, faite && s.type !== 'rec' ? 'Noter encore' : s.type === 'rec' ? 'Peser' : "C'est fait"));
   }
 
   function barreAnnee(segs, annee, p, avecMois = false) {
@@ -112,7 +75,7 @@
         const r = await Climat.chercherCommune(champ.value.trim());
         resultats.replaceChildren(...(r.length ? r.map((x) => h('li', {},
           h('button', { class: 'lien', onclick: async () => { await App.definirLieu({ nom: x.nom, detail: x.detail, lat: x.lat, lon: x.lon }); apres && apres(); } },
-            h('strong', {}, x.nom), ` – ${x.detail}`, x.elev != null ? ` (${Math.round(x.elev)} m)` : ''))) : [h('li', { class: 'note' }, 'Aucune commune trouvée.')]));
+            h('strong', {}, x.nom), `, ${x.detail}`, x.elev != null ? ` (${Math.round(x.elev)} m)` : ''))) : [h('li', { class: 'note' }, 'Aucune commune trouvée.')]));
       } catch (e) { resultats.replaceChildren(h('li', { class: 'alerte' }, e.message)); }
     };
     champ.addEventListener('keydown', (e) => { if (e.key === 'Enter') chercher(); });
@@ -123,8 +86,8 @@
           const pos = await Climat.geolocaliser();
           await App.definirLieu({ nom: 'Ma position', detail: `${pos.lat}, ${pos.lon}`, ...pos });
           apres && apres();
-        } catch (err) { App.toast(err.message + ' Cherche plutôt ta commune.', true); e.target.disabled = false; e.target.textContent = '📍 Utiliser ma position GPS'; }
-      } }, '📍 Utiliser ma position GPS'),
+        } catch (err) { App.toast(err.message + ' Cherche plutôt ta commune.', true); e.target.disabled = false; e.target.textContent = 'Utiliser ma position GPS'; }
+      } }, 'Utiliser ma position GPS'),
       h('div', { class: 'ou' }, 'ou'),
       h('div', { class: 'ligne-champ' }, champ, h('button', { class: 'bouton', onclick: chercher }, 'Chercher')),
       resultats);
@@ -132,164 +95,170 @@
 
   // ---------- Maintenant ----------
   Vues.maintenant = function () {
-    const ajd = aujourdhui();
-    const m = meteoProche();
-    const cartes = [];
+    const ajd = aujourdhui(), m = meteoProche(), ciel = Jardin.ciel(), prenom = Synchro.prenom();
+    const alertes = Jardin.alertes(), taches = Jardin.taches();
+    const reste = taches.filter((t) => !Jardin.tacheFaite(t)).length;
+    const date = ajd.toLocaleDateString('fr-FR', { weekday: 'long', day: 'numeric', month: 'long' }).replace(/^./, (c) => c.toUpperCase());
 
-    if (!App.etat.lieu) {
-      cartes.push(h('section', { class: 'carte large accent' },
-        h('h2', {}, '📍 Où est ton potager ?'),
-        h('p', {}, "Ta position sert à calculer tes vraies dates de gelée et la température du sol à partir de 20 ans de météo, puis à te prévenir des gelées annoncées. En attendant, l'app utilise un climat type du centre-nord de la France."),
-        choixLieu()));
-    }
-    if (App.erreurMeteo) cartes.push(h('div', { class: 'alerte large' }, '⚠️ ', App.erreurMeteo));
+    const hero = h('section', { class: 'ciel hero ' + (ciel ? ciel.classe : 'nuages') },
+      h('div', { class: 'hero-gauche' },
+        h('h1', {}, prenom ? `Bonjour ${prenom}` : 'Bonjour'),
+        h('p', {}, date),
+        ciel ? ciel.temps : h('p', {}, App.erreurMeteo || (App.etat.lieu ? 'Chargement de la météo…' : 'Indique où est ton potager pour voir la météo.'))),
+      ciel ? h('div', { class: 'hero-droite' }, ciel.jours, m && m.sol != null ? h('p', { class: 'hero-sol' }, Icone('thermometre', 16), `Sol à ${nombre(m.sol)} °C, en moyenne sur 3 jours`) : null) : null);
 
-    // Climat local
-    const { dg, pg } = datesGelAnnee();
-    const js10 = Calendrier.jourSol(App.ctx, 10), js16 = Calendrier.jourSol(App.ctx, 16);
-    cartes.push(h('section', { class: 'carte' },
-      h('h2', {}, '🌡️ Mon climat'),
-      App.climat.defaut ? h('p', { class: 'note' }, 'Climat type (lieu non défini).') :
-        h('p', { class: 'note' }, `${App.etat.lieu.nom}${App.climat.elev != null ? ` · ${Math.round(App.climat.elev)} m` : ''} · moyennes ${App.climat.periode[0]}–${App.climat.periode[1]}`),
-      h('dl', { class: 'faits' },
-        h('dt', {}, 'Dernière gelée'), h('dd', {}, periode(dg), h('span', { class: 'sous' }, ` (${fmtDate(dg)})`)),
-        h('dt', {}, 'Première gelée'), h('dd', {}, periode(pg), h('span', { class: 'sous' }, ` (${fmtDate(pg)})`)),
-        h('dt', {}, 'Saison sans gel'), h('dd', {}, `${Math.round((pg - dg) / U.JOUR)} jours`),
-        h('dt', {}, 'Sol à 10 °C'), h('dd', {}, js10 ? periode(U.dateDuJour(ajd.getFullYear(), js10)) : '–'),
-        h('dt', {}, 'Sol à 16 °C'), h('dd', {}, js16 ? periode(U.dateDuJour(ajd.getFullYear(), js16)) : 'jamais en moyenne')),
-      h('p', { class: 'note' }, `Prudence : ${Math.round(App.etat.risque * 100)} % des années sans gel après la date indiquée. `,
-        h('button', { class: 'lien', onclick: () => App.aller('reglages') }, 'Modifier'))));
-
-    // Météo
-    if (m) {
-      cartes.push(h('section', { class: 'carte' },
-        h('h2', {}, '☁️ Météo des prochains jours'),
-        m.sol != null ? h('p', {}, `Sol (6 cm) : `, h('strong', {}, `${m.sol} °C`), ' en moyenne sur 3 jours') : null,
-        m.gels.length ? h('div', { class: 'alerte' }, `❄️ Gel annoncé : ${m.gels.map((j) => `${JOURS_SEM[lireIso(j.date).getDay()]} ${lireIso(j.date).getDate()} (${j.tmin} °C)`).join(', ')}. Rentre ou protège les plantes gélives.`) : null,
-        m.chaleur.length ? h('div', { class: 'alerte chaud' }, `🔥 Chaleur : ${m.chaleur.map((j) => `${JOURS_SEM[lireIso(j.date).getDay()]} ${lireIso(j.date).getDate()} (${j.tmax} °C)`).join(', ')}. Arrose le soir et paille le sol.`) : null,
-        h('div', { class: 'previsions' }, m.jours.slice(0, 7).map((j) => {
-          const d = lireIso(j.date); const [ic, lib] = Climat.meteo(j.code);
-          return h('div', { class: 'jour' + (j.tmin <= 0.5 ? ' gel' : '') },
-            h('div', { class: 'jour-nom' }, `${JOURS_SEM[d.getDay()]} ${d.getDate()}`),
-            h('div', { class: 'jour-ic', title: lib, 'aria-label': lib }, ic),
-            h('div', {}, h('span', { class: 'tmax' }, `${Math.round(j.tmax)}°`), ' ', h('span', { class: 'tmin' }, `${Math.round(j.tmin)}°`)),
-            j.pluie > 0.2 ? h('div', { class: 'pluie' }, `${j.pluie.toFixed(1)} mm`) : h('div', { class: 'pluie' }, ' '));
-        }))));
-    }
-
-    // Tâches du plan
-    const taches = tachesPlan(ajd, ajouterJours(ajd, 14));
-    cartes.push(h('section', { class: 'carte' },
-      h('h2', {}, '✅ À faire ces 2 semaines (mon plan)'),
-      taches.length ? h('ul', { class: 'taches' }, taches.map((t) => ligneTache(t, m)))
-        : h('p', { class: 'vide' }, Object.values(App.etat.plans).some((p) => p.objets.some((o) => o.t === 'plante'))
-          ? 'Rien de prévu dans ton plan pour les 2 prochaines semaines.'
-          : h('span', {}, 'Ton plan est vide. ', h('button', { class: 'lien', onclick: () => App.aller('plan') }, 'Dessiner mon potager →')))));
-
-    // Avec mes graines
-    // Une ligne par plante du catalogue, et une par graine qui a ses propres dates.
-    const parPlante = new Map();
-    for (const g of App.etat.graines) {
-      const cle = g.periodes && g.periodes.length ? 'graine-' + g.id : PP()[g.pid] ? g.pid : null;
-      if (cle && !parPlante.has(cle)) parPlante.set(cle, g);
-    }
-    const maintenant = [], bientot = [];
-    for (const g of parPlante.values()) {
-      const p = App.planteGraine(g);
-      const st = statutSemis(p, g);
-      for (const s of st.maintenant) maintenant.push({ p, s, decal: 0 });
+    const semer = [], bientot = [];
+    for (const g of Jardin.grainesParPlante()) {
+      const p = App.planteGraine(g), st = Jardin.statutSemis(p, g);
+      for (const x of st.maintenant) semer.push({ p, s: x, plants: 0 });
       if (!st.maintenant.length && st.prochain) bientot.push({ p, s: st.prochain });
     }
-    maintenant.sort((a, b) => a.s.fin - b.s.fin);
+    semer.sort((a, b) => a.s.fin - b.s.fin);
     bientot.sort((a, b) => a.s.debut - b.s.debut);
-    bientot.splice(6);
-    cartes.push(h('section', { class: 'carte' },
-      h('h2', {}, '🌰 Avec mes graines'),
-      !parPlante.size ? h('p', { class: 'vide' }, "Ajoute tes graines pour savoir quoi semer et quand. ", h('button', { class: 'lien', onclick: () => App.aller('graines') }, 'Mes graines →')) : [
-        h('h3', {}, 'À semer ou planter maintenant'),
-        maintenant.length ? h('ul', { class: 'taches' }, maintenant.map((t) => ligneTache(t, m))) : h('p', { class: 'vide' }, 'Rien en ce moment.'),
-        bientot.length ? [h('h3', {}, 'Prochains semis'), h('ul', { class: 'liste-simple' }, bientot.map(({ p, s }) =>
-          h('li', {}, App.icone(p), ` ${p.n} – ${Calendrier.libelle(s.type, p).toLowerCase()} à partir du ${fmtDate(s.debut)}`)))] : null,
-      ]));
+    const planVide = !Object.values(App.etat.plans).some((p) => p.objets.some((o) => o.t === 'plante'));
 
-    return h('div', { class: 'grille-cartes' }, cartes);
+    return h('div', { class: 'page accueil' },
+      hero,
+      alertes.map((a) => h('div', { class: 'bandeau ' + a.classe }, Icone(a.icone, 22), h('div', {}, h('strong', {}, a.titre), h('p', {}, a.texte)))),
+      !App.etat.lieu ? h('section', { class: 'carte' },
+        h('h2', {}, 'Où est ton potager ?'),
+        h('p', { class: 'note' }, "Ta position sert à calculer tes vraies dates de gelée et la température du sol à partir de 20 ans de météo, puis à te prévenir des gelées annoncées. En attendant, l'app utilise un climat type du centre-nord de la France."),
+        choixLieu()) : null,
+      h('div', { class: 'accueil-grille' },
+        h('section', { class: 'carte' },
+          h('div', { class: 'tete-bloc' }, h('h2', {}, 'À faire au jardin'), taches.length ? h('span', { class: 'note' }, reste ? `${reste} à faire` : 'Tout est noté') : null),
+          taches.length ? h('ul', { class: 'taches' }, taches.map((t) => ligneTache(t, m)))
+            : planVide ? vide('plan', 'Dessine tes bacs et place tes cultures : la liste des choses à faire se remplira toute seule.', boutonVers('plan', 'Dessiner mon potager'))
+              : vide('ok', 'Rien à faire dans ton plan pour les deux prochaines semaines.')),
+        h('section', { class: 'carte' },
+          h('div', { class: 'tete-bloc' }, h('h2', {}, 'Mes graines'), App.etat.graines.length ? h('a', { href: '#graines' }, 'Voir mon stock') : null),
+          !App.etat.graines.length ? vide('sachet', 'Ajoute tes sachets pour savoir quoi semer, et quand.', boutonVers('graines', 'Ajouter mes graines')) : [
+            semer.length ? [h('h3', {}, 'À semer maintenant'), h('ul', { class: 'taches' }, semer.map((t) => ligneTache(t, m)))] : h('p', { class: 'note' }, 'Rien à semer en ce moment.'),
+            bientot.length ? [h('h3', {}, 'Prochains semis'), h('ul', { class: 'bientot' }, bientot.slice(0, 6).map(({ p, s: x }) => h('li', {},
+              App.icone(p), h('span', {}, p.n, h('span', { class: 'sous' }, Calendrier.libelle(x.type, p))), h('time', { datetime: isoDate(x.debut) }, fmtDate(x.debut)))))] : null,
+          ])),
+      h('section', { class: 'carte' },
+        h('div', { class: 'tete-bloc' }, h('h2', {}, "L'année au jardin"),
+          h('span', { class: 'note' }, App.climat.defaut ? 'Climat type, lieu non défini' : `${App.etat.lieu.nom}, moyennes ${App.climat.periode[0]} à ${App.climat.periode[1]}`)),
+        Jardin.frise(),
+        h('p', { class: 'note' }, `En bleu, la période où il peut geler ; la courbe montre la chaleur du sol. Dates sûres ${Math.round(App.etat.risque * 100)} % des années. `,
+          h('a', { href: '#reglages' }, 'Changer la prudence'))));
   };
 
   // ---------- Mes graines ----------
-  const gr = { recherche: '', apercu: null };
+  const gr = { recherche: '', filtre: 'tout', apercu: null };
 
   Vues.graines = function () {
     const ajd = aujourdhui();
-    const lignes = App.etat.graines
+    const toutes = App.etat.graines
       .filter((g) => !gr.recherche || normaliser(`${(PP()[g.pid] || {}).n || ''} ${g.variete || ''} ${g.texte || ''}`).includes(normaliser(gr.recherche)))
       .map((g) => {
         const p = PP()[g.pid];
-        const st = p || (g.periodes && g.periodes.length) ? statutSemis(App.planteGraine(g), g) : null;
+        const st = p || (g.periodes && g.periodes.length) ? Jardin.statutSemis(App.planteGraine(g), g) : null;
         const rang = !st ? 9 : st.maintenant.length ? 0 : st.prochain ? 1 + (st.prochain.debut - ajd) / U.JOUR / 1000 : 5;
         return { g, p, st, rang };
       })
       .sort((a, b) => a.rang - b.rang || (a.p ? a.p.n : 'zzz').localeCompare(b.p ? b.p.n : 'zzz'));
 
-    const listePlantes = h('datalist', { id: 'dl-plantes' }, PLANTES.map((p) => h('option', { value: p.n })));
-    const fPlante = h('input', { list: 'dl-plantes', placeholder: 'Plante (ex. Tomate)', required: true, 'aria-label': 'Plante' });
-    const fVariete = h('input', { placeholder: 'Variété (ex. Cœur de bœuf)', 'aria-label': 'Variété' });
-    const fAnnee = h('input', { type: 'number', min: 1990, max: 2100, placeholder: 'Année du sachet', 'aria-label': 'Année du sachet (récolte ou conditionnement)' });
-    const fLimite = h('input', { type: 'number', min: 1990, max: 2100, placeholder: "Valable jusqu'en", 'aria-label': "Valable jusqu'en (date limite du sachet)" });
-    const fQte = h('input', { placeholder: 'Quantité (ex. 1 sachet)', 'aria-label': 'Quantité' });
-    const ajouter = (e) => {
-      e.preventDefault();
-      const p = PLANTES.find((x) => normaliser(x.n) === normaliser(fPlante.value)) || PP()[(App.reconnaitre(fPlante.value) || {}).pid];
-      const nom = fPlante.value.trim();
-      if (!p && !confirm(`« ${nom} » n'est pas dans le catalogue de l'app. L'ajouter comme plante perso ? Elle n'aura pas encore de dates ni de vraie fiche : le Jardinier peut les compléter.`)) return;
-      const pid = p ? p.id : 'perso-' + uid();
-      App.changer((s) => {
-        if (!p) (s.plantesPerso = s.plantesPerso || []).push({ id: pid, n: nom });
-        s.graines.push({ id: uid(), pid, variete: fVariete.value.trim(), annee: +fAnnee.value || null, limite: +fLimite.value || null, quantite: fQte.value.trim() });
-      });
-      App.toast(`${p ? p.n : nom} ajouté.`);
+    const dans = {
+      tout: () => true,
+      maintenant: ({ st }) => st && st.maintenant.length > 0,
+      bientot: ({ st }) => st && !st.maintenant.length && st.prochain && st.prochain.debut <= ajouterJours(ajd, 45),
+      verifier: ({ g }) => (App.etatGraine(g) || { niveau: 'ok' }).niveau !== 'ok' || (!g.pid && !g.horsCatalogue),
     };
-
-    const zoneImport = h('textarea', { rows: 6, placeholder: 'Une graine par ligne, par exemple :\nTomate Cœur de bœuf 2024\nCarottes Nantaise 2023\nCapucine naine\nHaricot vert Contender 2022', 'aria-label': 'Liste de graines à importer' });
+    const lignes = toutes.filter(dans[gr.filtre]);
 
     return h('div', { class: 'page' },
-      h('div', { class: 'page-tete' }, h('h1', {}, '🌰 Mes graines'),
-        h('p', { class: 'note' }, "Note tes sachets : l'app te dit quand les semer chez toi, signale les graines trop vieilles et propose tes variétés dans le plan.")),
-      h('div', { class: 'deux-blocs' },
-        h('section', { class: 'carte' }, h('h2', {}, 'Ajouter une graine'),
-          h('form', { class: 'form-graine', onsubmit: ajouter }, listePlantes, fPlante, fVariete, fAnnee, fLimite, fQte, h('button', { class: 'bouton primaire', type: 'submit' }, 'Ajouter'))),
-        h('section', { class: 'carte' }, h('h2', {}, 'Importer une liste'),
-          h('p', { class: 'note' }, "Colle ta liste (depuis un tableur, une note…). L'app reconnaît la plante, la variété et l'année."),
-          zoneImport,
-          h('button', { class: 'bouton', onclick: () => { gr.apercu = zoneImport.value.split(/\r?\n/).map(App.reconnaitre).filter(Boolean).map((r) => ({ ...r, garder: true })); App.rendre(); } }, 'Analyser la liste'))),
+      tete('Mes graines', "Note tes sachets : l'app te dit quand les semer chez toi et signale ceux qui sont trop vieux.",
+        h('button', { class: 'bouton', onclick: importerListe }, Icone('liste', 18), 'Importer une liste'),
+        h('button', { class: 'bouton primaire', onclick: () => formulaireGraine() }, Icone('plus', 18), 'Ajouter un sachet')),
       gr.apercu ? apercuImport() : null,
       h('section', { class: 'carte' },
-        h('div', { class: 'tete-tableau' }, h('h2', {}, `Mon stock (${App.etat.graines.length})`),
-          h('input', { type: 'search', placeholder: 'Filtrer…', value: gr.recherche, 'aria-label': 'Filtrer mes graines', oninput: (e) => { gr.recherche = e.target.value; const pos = e.target.selectionStart; App.rendre(); const c = document.querySelector('.tete-tableau input'); c.focus(); c.setSelectionRange(pos, pos); } }),
-          h('button', { class: 'bouton petit', onclick: exporterCsv, disabled: !App.etat.graines.length }, '⬇️ Exporter (CSV)')),
-        lignes.length ? h('div', { class: 'tableau-defile' }, h('table', { class: 'tableau' },
-          h('thead', {}, h('tr', {}, h('th', {}, 'Plante'), h('th', {}, 'Variété'), h('th', { title: 'Année de récolte ou de conditionnement imprimée sur le sachet' }, 'Année du sachet'), h('th', { title: '« À semer avant » ou « validité » imprimée sur le sachet' }, "Valable jusqu'en"), h('th', {}, 'Quantité'), h('th', {}, 'Notes du sachet'), h('th', {}, 'Quand semer chez moi'), h('th', {}, 'Germination'), h('th', {}, ''))),
-          h('tbody', {}, lignes.map(({ g, p, st }) => {
-            const eg = App.etatGraine(g);
-            return h('tr', {},
-              h('td', {}, p ? [h('button', { class: 'lien', onclick: () => Vues.fichePlante(p.id) }, App.icone(p), ' ', p.n), p.perso ? h('div', { class: 'sous' }, 'plante perso') : null]
-                // Plante volontairement hors catalogue (fleur d'ornement…) : son nom et son icône.
-                : g.horsCatalogue ? h('span', { title: "Plante absente du catalogue de l'app : elle suit les dates retenues pour ce sachet, ou à défaut celles du sachet." }, App.icone(App.planteGraine(g)), ' ', g.texte, h('div', { class: 'sous' }, 'hors catalogue'))
-                // Ligne d'import non reconnue : choisir la plante.
-                : h('select', { class: 'a-corriger', 'aria-label': 'Choisir la plante', title: "Plante non reconnue : choisis-la dans la liste.", onchange: (e) => App.changer(() => { g.pid = e.target.value; }) },
-                  h('option', { value: '' }, `❓ ${g.texte || 'Inconnue'}`), PLANTES.map((x) => h('option', { value: x.id }, x.n)))),
-              h('td', {}, h('input', { class: 'cellule', value: g.variete || '', 'aria-label': 'Variété', onchange: (e) => App.changer(() => { g.variete = e.target.value.trim(); }, false) })),
-              h('td', {}, h('input', { class: 'cellule num', type: 'number', value: g.annee || '', 'aria-label': 'Année du sachet', onchange: (e) => App.changer(() => { g.annee = +e.target.value || null; }) })),
-              h('td', {}, h('input', { class: 'cellule num', type: 'number', value: g.limite || '', 'aria-label': "Valable jusqu'en", onchange: (e) => App.changer(() => { g.limite = +e.target.value || null; }) })),
-              h('td', {}, h('input', { class: 'cellule', value: g.quantite || '', 'aria-label': 'Quantité', onchange: (e) => App.changer(() => { g.quantite = e.target.value.trim(); }, false) })),
-              h('td', {}, h('input', { class: 'cellule notes', value: g.notes || '', title: g.notes || '', 'aria-label': 'Notes du sachet', onchange: (e) => App.changer(() => { g.notes = e.target.value.trim(); }, false) })),
-              h('td', { title: g.periodes && g.periodes.length ? "📦 Dates retenues pour ce sachet (sachet comparé à d'autres sources pour ton lieu), à la place du calcul de l'app" : null },
-                g.periodes && g.periodes.length ? '📦 ' : null, !st ? '–' : st.maintenant.length
-                ? h('span', { class: 'statut maintenant' }, st.maintenant.map((s) => `${Calendrier.libelle(s.type, App.planteGraine(g))} jusqu'au ${fmtDate(s.fin)}`).join(' · '))
-                : st.prochain ? h('span', { class: 'statut' }, `${Calendrier.libelle(st.prochain.type, App.planteGraine(g))} à partir du ${fmtDate(st.prochain.debut)}`) : h('span', { class: 'statut' }, 'Pas de fenêtre chez toi')),
-              h('td', {}, eg ? h('span', { class: 'germ germ-' + eg.niveau, title: eg.texte }, eg.niveau === 'ok' ? '✅' : eg.niveau === 'limite' ? '🟠' : '⚠️', ' ', eg.texte) : '–'),
-              h('td', {}, h('button', { class: 'bouton-icone', 'aria-label': 'Supprimer', title: 'Supprimer', onclick: () => App.changer((s) => s.graines.splice(s.graines.indexOf(g), 1)) }, '🗑️')));
-          })))) : h('p', { class: 'vide' }, App.etat.graines.length ? 'Aucune graine ne correspond au filtre.' : 'Aucune graine pour le moment.')));
+        h('div', { class: 'tete-tableau' },
+          h('div', { class: 'chips', role: 'group', 'aria-label': 'Filtrer le stock' }, [['tout', 'Toutes'], ['maintenant', 'À semer maintenant'], ['bientot', 'Bientôt'], ['verifier', 'À vérifier']].map(([k, n]) =>
+            h('button', { class: 'chip' + (gr.filtre === k ? ' actif' : ''), 'aria-pressed': String(gr.filtre === k), onclick: () => { gr.filtre = k; App.rendre(); } }, n, h('span', { class: 'compte' }, toutes.filter(dans[k]).length)))),
+          h('input', { type: 'search', placeholder: 'Chercher…', value: gr.recherche, 'aria-label': 'Chercher dans mes graines', oninput: (e) => { gr.recherche = e.target.value; const pos = e.target.selectionStart; App.rendre(); const c = document.querySelector('.tete-tableau input'); c.focus(); c.setSelectionRange(pos, pos); } }),
+          h('button', { class: 'bouton', onclick: exporterCsv, disabled: !App.etat.graines.length }, Icone('telecharger', 18), 'Tableur (CSV)')),
+        lignes.length ? h('ul', { class: 'sachets' }, lignes.map(ligneSachet))
+          : App.etat.graines.length ? vide('chercher', 'Aucune graine ne correspond.')
+            : vide('sachet', 'Ton stock est vide. Ajoute un sachet, ou colle une liste que tu as déjà.', h('button', { class: 'bouton primaire', onclick: () => formulaireGraine() }, 'Ajouter un sachet'))));
   };
+
+  // Un sachet : plante et variété, quand le semer, germination. Un clic ouvre la fenêtre pour le modifier.
+  function ligneSachet({ g, p, st }) {
+    const plante = App.planteGraine(g), eg = App.etatGraine(g), retenues = g.periodes && g.periodes.length;
+    const semer = !st ? 'À reconnaître' : st.maintenant.length ? st.maintenant.map((x) => `${Calendrier.libelle(x.type, plante)} jusqu'au ${fmtDate(x.fin)}`).join(', ')
+      : st.prochain ? `${Calendrier.libelle(st.prochain.type, plante)} à partir du ${fmtDate(st.prochain.debut)}` : 'Pas de période chez toi';
+    const inconnue = !p && !g.horsCatalogue;
+    return h('li', {}, h('button', { class: 'sachet' + (inconnue ? ' inconnu' : ''), onclick: () => formulaireGraine(g) },
+      h('span', { class: 'vignette' + (st && st.maintenant.length ? ' v-sd' : '') }, App.icone(plante)),
+      h('span', { class: 'sachet-nom' }, h('strong', {}, inconnue ? g.texte || 'Graine inconnue' : plante.n),
+        h('span', { class: 'sous' }, inconnue ? 'Plante non reconnue : clique pour la choisir' : g.variete || (p && p.perso ? 'Plante perso' : g.horsCatalogue ? 'Hors catalogue' : 'Sans variété'))),
+      h('span', { class: 'sachet-semer' + (st && st.maintenant.length ? ' maintenant' : ''), title: retenues ? "Dates retenues pour ce sachet, à la place du calcul de l'app" : null },
+        Icone(retenues ? 'sachet' : 'calendrier', 16), h('span', {}, semer)),
+      h('span', { class: 'sachet-germ' }, eg ? h('span', { class: 'germ germ-' + eg.niveau }, Icone(eg.niveau === 'ok' ? 'ok' : 'alerte', 16), h('span', {}, eg.texte)) : null),
+      h('span', { class: 'sachet-qte sous' }, g.quantite || ''),
+      Icone('suite', 18)));
+  }
+
+  // Ajouter un sachet, ou modifier `g`.
+  function formulaireGraine(g = null) {
+    const v = g || {}, an = new Date().getFullYear();
+    const champ = (libelle, attrs) => { const input = h('input', attrs); return [h('label', { class: 'champ' }, libelle, input), input]; };
+    const connue = g && (PP()[g.pid] || g.horsCatalogue);
+    const [lPlante, fPlante] = champ('Plante', { list: 'dl-plantes', placeholder: 'Tomate', required: true, autocomplete: 'off', value: connue ? App.planteGraine(g).n : '' });
+    const [lVariete, fVariete] = champ('Variété', { placeholder: 'Cœur de bœuf', autocomplete: 'off', value: v.variete || '' });
+    const [lAnnee, fAnnee] = champ('Année du sachet', { type: 'number', min: 1990, max: 2100, placeholder: an, value: v.annee || '', title: 'Année de récolte ou de conditionnement imprimée sur le sachet' });
+    const [lLimite, fLimite] = champ("Valable jusqu'en", { type: 'number', min: 1990, max: 2100, placeholder: an + 3, value: v.limite || '', title: '« À semer avant » ou « validité » imprimée sur le sachet' });
+    const [lQte, fQte] = champ('Quantité', { placeholder: '1 sachet', autocomplete: 'off', value: v.quantite || '' });
+    const fNotes = h('textarea', { rows: 2 }, v.notes || '');
+    const enregistrer = (e) => {
+      e.preventDefault();
+      const nom = fPlante.value.trim(), inchangee = connue && nom === App.planteGraine(g).n;
+      const p = inchangee ? null : PLANTES.find((x) => normaliser(x.n) === normaliser(nom)) || PP()[(App.reconnaitre(nom) || {}).pid];
+      if (!inchangee && !p && !confirm(`« ${nom} » n'est pas dans le catalogue de l'app. L'ajouter comme plante perso ? Elle n'aura pas encore de dates ni de vraie fiche : le Jardinier peut les compléter.`)) return;
+      const infos = { variete: fVariete.value.trim(), annee: +fAnnee.value || null, limite: +fLimite.value || null, quantite: fQte.value.trim(), notes: fNotes.value.trim() };
+      if (!inchangee) infos.pid = p ? p.id : 'perso-' + uid();
+      App.changer((s) => {
+        if (!inchangee && !p) (s.plantesPerso = s.plantesPerso || []).push({ id: infos.pid, n: nom });
+        // On retrouve le sachet par son id : une synchronisation a pu remplacer la liste entre-temps.
+        const cible = g && s.graines.find((x) => x.id === g.id);
+        if (cible) Object.assign(cible, infos); else s.graines.push({ id: uid(), ...infos });
+      });
+      App.toast(g ? 'Sachet enregistré.' : `${p ? p.n : nom} ajouté.`);
+      if (g) fermer(); else { e.target.reset(); fPlante.focus(); } // prêt pour le sachet suivant
+    };
+    const supprimer = () => {
+      const rang = App.etat.graines.findIndex((x) => x.id === g.id);
+      fermer();
+      if (rang < 0) return;
+      const [retiree] = App.etat.graines.splice(rang, 1);
+      App.sauver(); App.rendre();
+      App.toast(`${App.planteGraine(retiree).n} retiré du stock.`, false, { label: 'Annuler', fn: () => App.changer((s) => s.graines.splice(rang, 0, retiree)) });
+    };
+    const fermer = App.modal(g ? 'Mon sachet' : 'Ajouter un sachet', h('form', { class: 'formulaire', onsubmit: enregistrer },
+      h('datalist', { id: 'dl-plantes' }, PLANTES.map((p) => h('option', { value: p.n }))),
+      g && !connue ? h('p', { class: 'avertissement' }, 'Ligne importée : ', h('strong', {}, g.texte || 'sans nom'), '. Choisis la plante.') : null,
+      lPlante, lVariete, h('div', { class: 'deux-colonnes' }, lAnnee, lLimite), lQte,
+      h('label', { class: 'champ' }, 'Notes du sachet', fNotes),
+      h('button', { class: 'bouton primaire plein', type: 'submit' }, g ? 'Enregistrer' : 'Ajouter'),
+      g ? h('div', { class: 'boutons' },
+        PP()[g.pid] ? h('button', { class: 'bouton', type: 'button', onclick: () => { fermer(); Vues.fichePlante(g.pid); } }, Icone('plantes', 18), 'Fiche de culture') : null,
+        h('button', { class: 'bouton danger', type: 'button', onclick: supprimer }, Icone('supprimer', 18), 'Retirer du stock')) : null));
+    if (!connue) fPlante.focus();
+  }
+
+  function importerListe() {
+    const zone = h('textarea', { rows: 8, placeholder: 'Tomate Cœur de bœuf 2024\nCarottes Nantaise 2023\nCapucine naine\nHaricot vert Contender 2022' });
+    const fermer = App.modal('Importer une liste', h('div', { class: 'formulaire' },
+      h('label', { class: 'champ' }, "Une graine par ligne (depuis un tableur, une note…). L'app reconnaît la plante, la variété et l'année.", zone),
+      h('button', { class: 'bouton primaire plein', onclick: () => {
+        gr.apercu = zone.value.split(/\r?\n/).map(App.reconnaitre).filter(Boolean).map((r) => ({ ...r, garder: true }));
+        if (!gr.apercu.length) { gr.apercu = null; App.toast('Colle au moins une ligne.', true); return; }
+        fermer(); App.rendre();
+      } }, 'Analyser la liste')));
+    zone.focus();
+  }
 
   function apercuImport() {
     const reconnues = gr.apercu.filter((r) => r.pid).length;
@@ -301,7 +270,7 @@
           h('td', {}, h('input', { type: 'checkbox', checked: r.garder, 'aria-label': 'Importer cette ligne', onchange: (e) => { r.garder = e.target.checked; } })),
           h('td', { class: 'sous' }, r.texte),
           h('td', {}, h('select', { 'aria-label': 'Plante', onchange: (e) => { r.pid = e.target.value || null; } },
-            h('option', { value: '' }, '❓ À choisir'), PLANTES.map((p) => h('option', { value: p.id, selected: p.id === r.pid }, p.n)))),
+            h('option', { value: '' }, 'À choisir'), PLANTES.map((p) => h('option', { value: p.id, selected: p.id === r.pid }, p.n)))),
           h('td', {}, h('input', { class: 'cellule', value: r.variete, 'aria-label': 'Variété', onchange: (e) => { r.variete = e.target.value; } })),
           h('td', {}, h('input', { class: 'cellule num', type: 'number', value: r.annee || '', 'aria-label': 'Année', onchange: (e) => { r.annee = +e.target.value || null; } }))))))),
       h('div', { class: 'boutons' },
@@ -346,8 +315,7 @@
     lignes.sort((a, b) => a.p.n.localeCompare(b.p.n));
 
     return h('div', { class: 'page' },
-      h('div', { class: 'page-tete' }, h('h1', {}, `📅 Calendrier ${annee}`),
-        h('p', { class: 'note' }, App.climat.defaut ? 'Calculé pour un climat type : définis ton lieu pour des dates précises.' : `Calculé pour ${App.etat.lieu.nom} : dernière gelée ${periode(U.dateDuJour(annee, App.ctx.dg))}, première gelée ${periode(U.dateDuJour(annee, App.ctx.pg))}.`)),
+      tete(`Calendrier ${annee}`, App.climat.defaut ? 'Calculé pour un climat type : définis ton lieu pour des dates précises.' : `Calculé pour ${App.etat.lieu.nom} : dernière gelée ${periode(U.dateDuJour(annee, App.ctx.dg))}, première gelée ${periode(U.dateDuJour(annee, App.ctx.pg))}.`),
       h('div', { class: 'filtres' },
         h('div', { class: 'segmente', role: 'group', 'aria-label': 'Plantes affichées' },
           [['plan', `Mon plan ${annee}`], ['graines', 'Mes graines'], ['toutes', 'Toutes']].map(([k, n]) =>
@@ -362,7 +330,7 @@
         lignes.map(({ p, decal }) => h('div', { class: 'gantt-ligne', onclick: () => Vues.fichePlante(p.id), role: 'button', tabindex: 0, onkeydown: (e) => { if (e.key === 'Enter') Vues.fichePlante(p.id); } },
           h('div', { class: 'gantt-nom' }, App.icone(p), ' ', p.n, decal ? h('span', { class: 'badge-abri' }, `abri +${decal} sem.`) : null),
           barreAnnee(Calendrier.segmentsAnnee(p, App.ctx, annee, decal), annee, p))))
-        : h('p', { class: 'vide' }, cal.source === 'plan' ? 'Ton plan est vide pour cette saison.' : cal.source === 'graines' ? "Tu n'as pas encore ajouté de graines." : 'Aucune plante.'));
+        : vide('calendrier', cal.source === 'plan' ? 'Ton plan est vide pour cette saison.' : cal.source === 'graines' ? "Tu n'as pas encore ajouté de graines." : 'Aucune plante.'));
   };
 
   // ---------- Plantes ----------
@@ -379,8 +347,7 @@
         h('div', { class: 'etiquettes' }, h('span', { class: 'etiquette' }, CATEGORIES[p.cat]), h('span', { class: 'etiquette gel-' + p.gel }, { tendre: 'gélive', demi: 'semi-rustique', rustique: 'rustique' }[p.gel]), p.per ? h('span', { class: 'etiquette' }, 'vivace') : null, p.perso ? h('span', { class: 'etiquette' }, 'perso') : null)))));
     remplir(liste);
     return h('div', { class: 'page' },
-      h('div', { class: 'page-tete' }, h('h1', {}, `🌱 Plantes (${PLANTES.length})`),
-        h('p', { class: 'note' }, 'Fiches de culture, calendrier calculé pour ton lieu, associations et sources.')),
+      tete('Plantes', `${PLANTES.length} fiches de culture, avec un calendrier calculé pour ton lieu.`),
       h('div', { class: 'filtres' },
         h('input', { type: 'search', placeholder: 'Chercher…', value: pl.recherche, 'aria-label': 'Chercher une plante', oninput: (e) => { pl.recherche = e.target.value; const qq = normaliser(e.target.value);
           remplir(PLANTES.filter((p) => (pl.cat === 'tous' || p.cat === pl.cat) && (pl.fam === 'toutes' || p.fam === pl.fam) && (!qq || normaliser(`${p.n} ${p.l} ${(p.al || []).join(' ')}`).includes(qq)))); } }),
@@ -390,6 +357,8 @@
           h('option', { value: 'toutes' }, 'Toutes familles'), Object.entries(FAMILLES).map(([k, f]) => h('option', { value: k, selected: pl.fam === k }, f.n)))),
       grille);
   };
+
+  const fait = (nom, valeur) => h('div', { class: 'fait' }, h('dt', {}, nom), h('dd', {}, valeur));
 
   Vues.fichePlante = function (id) {
     const p = PP()[id];
@@ -407,7 +376,7 @@
     const contenu = h('div', { class: 'fiche' },
       h('div', { class: 'titre-plante' }, App.icone(p, '2.4em'), h('div', {}, h('div', { class: 'latin' }, p.l), h('div', {}, `${CATEGORIES[p.cat]} · ${FAMILLES[p.fam].n}`))),
       h('p', { class: 'conseil' }, p.c),
-      p.perso ? h('p', { class: 'note' }, "🌱 Plante ajoutée à ton potager (absente du catalogue de l'app) : ses dates sont fixes, choisies pour ton lieu", p.source ? ` d'après ${p.source}` : '', ', et ne se décalent pas sous serre.') : null,
+      p.perso ? h('p', { class: 'note' }, "Plante ajoutée à ton potager (absente du catalogue de l'app) : ses dates sont fixes, choisies pour ton lieu", p.source ? ` d'après ${p.source}` : '', ', et ne se décalent pas sous serre.') : null,
       h('h3', {}, `Calendrier ${annee} chez toi`),
       legende(p.cat === 'fleur' || p.cat === 'engrais'),
       h('div', { class: 'gantt compact' },
@@ -420,18 +389,18 @@
       js ? h('p', { class: 'note' }, `Chez toi, le sol atteint ${p.sol} °C (seuil pour semer en place) ${periode(U.dateDuJour(annee, js))} en moyenne.`) : null,
       p.sd && !p.per && Calendrier.jourSol(App.ctx, p.sol) == null ? h('p', { class: 'alerte' }, `Le sol n'atteint jamais ${p.sol} °C en moyenne chez toi : sème à l'abri ou sous serre.`) : null,
       h('h3', {}, 'Culture'),
-      h('dl', { class: 'faits deux' },
-        h('dt', {}, 'Résistance au froid'), h('dd', {}, gel),
-        h('dt', {}, 'Exposition'), h('dd', {}, p.exp || 'soleil'),
-        h('dt', {}, 'Espacement'), h('dd', {}, `${p.esp[0]} cm entre plants, ${p.esp[1]} cm entre rangs`),
-        h('dt', {}, 'Hauteur'), h('dd', {}, `≈ ${p.h} cm`),
-        p.per || !p.dtm ? null : [h('dt', {}, p.cat === 'fleur' || p.cat === 'engrais' ? 'Jusqu\'à la floraison' : 'Jusqu\'à la récolte'), h('dd', {}, `${p.dtm[0]} à ${p.dtm[1]} jours ${p.dp ? 'après plantation' : 'après semis'}`)],
-        p.sol ? [h('dt', {}, 'Sol mini pour semer'), h('dd', {}, `${p.sol} °C`)] : null,
-        p.succ ? [h('dt', {}, 'Semis échelonnés'), h('dd', {}, `toutes les ${p.succ} semaines`)] : null,
-        h('dt', {}, 'Durée germinative'), h('dd', {}, p.germ ? `${p.germ} an${p.germ > 1 ? 's' : ''}` : `se cultive à partir de ${{ plant: 'plants', bulbe: 'bulbes', tubercule: 'tubercules' }[p.achat] || 'plants'}`)),
-      bons.length ? [h('h3', {}, '✅ Bons voisins'), listeAssoc(bons)] : null,
-      mauvais.length ? [h('h3', {}, '❌ À éloigner'), listeAssoc(mauvais)] : null,
-      graines.length ? [h('h3', {}, '🌰 Mes graines'), h('ul', { class: 'liste-simple' }, graines.map((g) => {
+      h('dl', { class: 'faits' },
+        fait('Résistance au froid', gel),
+        fait('Exposition', p.exp || 'soleil'),
+        fait('Espacement', `${p.esp[0]} cm entre plants, ${p.esp[1]} cm entre rangs`),
+        fait('Hauteur', `≈ ${p.h} cm`),
+        p.per || !p.dtm ? null : [fait(p.cat === 'fleur' || p.cat === 'engrais' ? 'Jusqu\'à la floraison' : 'Jusqu\'à la récolte', `${p.dtm[0]} à ${p.dtm[1]} jours ${p.dp ? 'après plantation' : 'après semis'}`)],
+        p.sol ? fait('Sol mini pour semer', `${p.sol} °C`) : null,
+        p.succ ? fait('Semis échelonnés', `toutes les ${p.succ} semaines`) : null,
+        fait('Durée germinative', p.germ ? `${p.germ} an${p.germ > 1 ? 's' : ''}` : `se cultive à partir de ${{ plant: 'plants', bulbe: 'bulbes', tubercule: 'tubercules' }[p.achat] || 'plants'}`)),
+      bons.length ? [h('h3', {}, 'Bons voisins'), listeAssoc(bons)] : null,
+      mauvais.length ? [h('h3', {}, 'À éloigner'), listeAssoc(mauvais)] : null,
+      graines.length ? [h('h3', {}, 'Mes graines'), h('ul', { class: 'liste-simple' }, graines.map((g) => {
         const eg = App.etatGraine(g);
         return h('li', {}, `${g.variete || p.n}${g.annee ? ` (${g.annee})` : ''}`, eg ? h('span', { class: 'sous' }, ` – ${eg.texte}`) : null);
       }))] : null,
@@ -444,56 +413,29 @@
 
   // ---------- Achats ----------
   Vues.achats = function () {
-    const annee = App.etat.annee;
-    const plan = App.plan();
-    const coches = ((App.etat.achats ||= {})[annee] ||= {});
-    const parPlante = new Map();
-    for (const o of plan.objets) {
-      if (o.t !== 'plante' || !PP()[o.pid]) continue;
-      const l = parPlante.get(o.pid) || { p: PP()[o.pid], nb: 0, zones: 0, graines: new Set() };
-      l.nb += App.nbPlants(o); l.zones++;
-      if (o.graineId) l.graines.add(o.graineId);
-      parPlante.set(o.pid, l);
-    }
-    const lignes = [...parPlante.values()].sort((a, b) => a.p.n.localeCompare(b.p.n));
-
-    const besoin = ({ p, nb }) => {
-      const achat = p.achat || 'graine';
-      if (achat === 'graine') {
-        const marge = p.sd || p.sa ? 2 : 1.5; // semis en place : on sème plus serré puis on éclaircit
-        return { quoi: 'graines', texte: `≈ ${Math.ceil(nb * marge)} graines (${nb} plant${nb > 1 ? 's' : ''} + marge de levée)` };
-      }
-      if (p.id === 'pomme-de-terre') return { quoi: 'tubercules', texte: `${nb} tubercules (≈ ${Math.ceil(nb / 13)} kg de plants)` };
-      if (p.id === 'ail') return { quoi: 'bulbes', texte: `${nb} gousses (≈ ${Math.ceil(nb / 10)} têtes)` };
-      return { quoi: achat, texte: `${nb} ${{ plant: 'plant', bulbe: 'bulbe', tubercule: 'tubercule' }[achat]}${nb > 1 ? 's' : ''}` };
-    };
-
+    const annee = App.etat.annee, lignes = Jardin.achats(annee);
+    const acheter = lignes.filter((l) => !l.enStock), stock = lignes.filter((l) => l.enStock);
+    const reste = acheter.filter((l) => !l.achete).length;
+    const ligne = (l) => h('li', { class: 'achat' + (l.achete ? ' fait' : '') },
+      h('label', {}, l.enStock ? null : h('input', { type: 'checkbox', checked: l.achete, onchange: (e) => Jardin.cocherAchat(annee, l.p.id, e.target.checked) }),
+        h('span', { class: 'vignette' }, App.icone(l.p)),
+        h('span', { class: 'achat-texte' }, h('strong', {}, l.p.n), h('span', { class: 'sous' }, l.besoin, `, pour ${l.nb} plant${l.nb > 1 ? 's' : ''}`),
+          l.stock.length ? h('span', { class: 'sous' }, 'En stock : ', l.stock.map((g) => `${g.variete || 'sans variété'}${g.annee ? ' ' + g.annee : ''}`).join(', ')) : null,
+          l.vieilles ? h('span', { class: 'germ germ-vieille' }, 'Graines anciennes : teste la germination') : null)));
     return h('div', { class: 'page' },
-      h('div', { class: 'page-tete' }, h('h1', {}, `🛒 Liste d'achats ${annee}`),
-        h('p', { class: 'note' }, 'Calculée à partir des zones de ton plan et de leur espacement, comparée à ton stock de graines.'),
-        h('button', { class: 'bouton petit', onclick: () => window.print() }, '🖨️ Imprimer')),
-      lignes.length ? h('div', { class: 'tableau-defile' }, h('table', { class: 'tableau achats' },
-        h('thead', {}, h('tr', {}, h('th', {}, 'Acheté'), h('th', {}, 'Plante'), h('th', {}, 'Plants'), h('th', {}, 'Il faut'), h('th', {}, 'Dans mon stock'))),
-        h('tbody', {}, lignes.map((l) => {
-          const b = besoin(l);
-          const stock = App.grainesDe(l.p.id);
-          const enStock = b.quoi === 'graines' && stock.length;
-          const vieilles = stock.filter((g) => (App.etatGraine(g) || {}).niveau === 'vieille');
-          return h('tr', { class: coches[l.p.id] || enStock ? 'fait' : '' },
-            h('td', {}, h('input', { type: 'checkbox', checked: !!coches[l.p.id], 'aria-label': `${l.p.n} acheté`, onchange: (e) => App.changer(() => { coches[l.p.id] = e.target.checked; }) })),
-            h('td', {}, App.icone(l.p), ' ', l.p.n),
-            h('td', {}, `${l.nb}`, l.zones > 1 ? h('span', { class: 'sous' }, ` (${l.zones} zones)`) : null),
-            h('td', {}, b.texte),
-            h('td', {}, stock.length ? [
-              stock.map((g) => `${g.variete || 'sans variété'}${g.annee ? ' ' + g.annee : ''}`).join(', '),
-              vieilles.length ? h('div', { class: 'germ germ-vieille' }, '⚠️ graines anciennes : tester la germination') : null,
-            ] : h('strong', { class: 'a-acheter' }, b.quoi === 'graines' ? 'À acheter' : `À acheter (${{ plant: 'plants', bulbe: 'bulbes', bulbes: 'bulbes', tubercule: 'tubercules', tubercules: 'tubercules' }[b.quoi]})`)));
-        })))) : h('p', { class: 'vide' }, `Ton plan ${annee} est vide. `, h('button', { class: 'lien', onclick: () => App.aller('plan') }, 'Dessiner mon potager →')));
+      tete(`Achats ${annee}`, 'Calculés à partir de ton plan et comparés à ton stock de graines.',
+        lignes.length ? h('button', { class: 'bouton', onclick: () => window.print() }, Icone('imprimer', 18), 'Imprimer') : null),
+      lignes.length ? h('div', { class: 'deux-blocs' },
+        h('section', { class: 'carte' }, h('div', { class: 'tete-bloc' }, h('h2', {}, 'À acheter'), h('span', { class: 'note' }, acheter.length ? (reste ? `${reste} sur ${acheter.length}` : 'Tout est acheté') : '')),
+          acheter.length ? h('ul', { class: 'achats' }, acheter.map(ligne)) : vide('ok', 'Tu as déjà tout ce qu\'il faut.')),
+        h('section', { class: 'carte' }, h('div', { class: 'tete-bloc' }, h('h2', {}, 'Déjà dans mon stock'), h('span', { class: 'note' }, stock.length || '')),
+          stock.length ? h('ul', { class: 'achats' }, stock.map(ligne)) : vide('sachet', 'Aucune graine du plan dans ton stock.')))
+        : vide('achats', `Ton plan ${annee} est vide : place des cultures et la liste se fera toute seule.`, boutonVers('plan', 'Dessiner mon potager')));
   };
 
   // ---------- Journal ----------
   const jo = { annee: new Date().getFullYear(), type: 'tous', pid: '' };
-  const TYPES_JOURNAL = { semis: '🌱 Semis', plantation: '🪴 Plantation', arrosage: '💧 Arrosage', recolte: '🧺 Récolte', observation: '👀 Observation', probleme: '🐛 Problème', traitement: '🧴 Traitement', tache: '✔️ Tâche faite' };
+  const TYPES_JOURNAL = Object.fromEntries(Object.entries(Jardin.JOURNAL).map(([k, [ic, n]]) => [k, `${ic} ${n}`]));
   const urlsPhotos = new Map();
 
   Vues.journal = function () {
@@ -501,56 +443,54 @@
       .filter((e) => e.date.startsWith(String(jo.annee)) && (jo.type === 'tous' || e.type === jo.type) && (!jo.pid || e.pid === jo.pid))
       .sort((a, b) => b.date.localeCompare(a.date));
 
-    const fDate = h('input', { type: 'date', value: isoDate(aujourdhui()), required: true, 'aria-label': 'Date' });
-    const fType = h('select', { 'aria-label': 'Type', onchange: () => { zoneQte.hidden = fType.value !== 'recolte'; } }, Object.entries(TYPES_JOURNAL).map(([k, n]) => h('option', { value: k }, n)));
-    const fPlante = h('select', { 'aria-label': 'Plante' }, h('option', { value: '' }, '— Plante (facultatif) —'), PLANTES.map((p) => h('option', { value: p.id }, p.n)));
-    const fQte = h('input', { type: 'number', min: 0, step: 0.01, placeholder: 'Quantité', class: 'num', 'aria-label': 'Quantité récoltée' });
-    const fUnite = h('select', { 'aria-label': 'Unité' }, ['kg', 'g', 'pièces', 'bottes'].map((u) => h('option', {}, u)));
-    const zoneQte = h('div', { class: 'ligne-champ', hidden: true }, fQte, fUnite);
-    const fNote = h('textarea', { rows: 3, placeholder: 'Note (ce que tu as fait, observé…)', 'aria-label': 'Note' });
-    const fPhotos = h('input', { type: 'file', accept: 'image/*', multiple: true, 'aria-label': 'Photos' });
+    const annees = [...new Set([new Date().getFullYear(), ...App.etat.journal.map((e) => +e.date.slice(0, 4))])].sort((a, b) => b - a);
+    return h('div', { class: 'page' },
+      tete('Journal', 'Semis, récoltes, observations et photos : le bilan sert à préparer la saison suivante.',
+        h('button', { class: 'bouton primaire', onclick: () => Vues.noter() }, Icone('plus', 18), 'Noter')),
+      h('div', { class: 'journal-grille' },
+      h('section', { class: 'carte' },
+        h('div', { class: 'tete-tableau' },
+          h('select', { 'aria-label': 'Année', onchange: (e) => { jo.annee = +e.target.value; App.rendre(); } }, annees.map((a) => h('option', { value: a, selected: a === jo.annee }, a))),
+          h('select', { 'aria-label': 'Type', onchange: (e) => { jo.type = e.target.value; App.rendre(); } }, h('option', { value: 'tous' }, 'Tous types'), Object.entries(TYPES_JOURNAL).map(([k, n]) => h('option', { value: k, selected: jo.type === k }, n))),
+          h('select', { 'aria-label': 'Plante', onchange: (e) => { jo.pid = e.target.value; App.rendre(); } }, h('option', { value: '' }, 'Toutes plantes'),
+            [...new Set(App.etat.journal.map((e) => e.pid).filter(Boolean))].map((id) => h('option', { value: id, selected: jo.pid === id }, PP()[id].n)))),
+        entrees.length ? h('ul', { class: 'entrees' }, entrees.map(entreeJournal)) : vide('journal', 'Rien de noté ici pour le moment.')),
+      bilan(jo.annee)));
+  };
 
-    const enregistrerEntree = async (ev) => {
+  // Fenêtre « Noter au journal » : depuis le journal, ou une tâche de l'accueil (type et plante déjà choisis).
+  Vues.noter = function ({ type = 'observation', pid = '' } = {}) {
+    const fDate = h('input', { type: 'date', value: isoDate(aujourdhui()), required: true });
+    const fType = h('select', { onchange: () => { zoneQte.hidden = fType.value !== 'recolte'; } }, Object.entries(TYPES_JOURNAL).map(([k, n]) => h('option', { value: k, selected: k === type }, n)));
+    const fPlante = h('select', {}, h('option', { value: '' }, 'Aucune en particulier'), [...PLANTES].sort((a, b) => a.n.localeCompare(b.n)).map((p) => h('option', { value: p.id, selected: p.id === pid }, p.n)));
+    const fQte = h('input', { type: 'number', inputmode: 'decimal', min: 0, step: 0.01, placeholder: '0', 'aria-label': 'Quantité récoltée' });
+    const fUnite = h('select', { 'aria-label': 'Unité' }, Jardin.UNITES.map((u) => h('option', {}, u)));
+    const zoneQte = h('div', { class: 'champ', hidden: type !== 'recolte' }, 'Quantité', h('div', { class: 'ligne-champ' }, fQte, fUnite));
+    const fNote = h('textarea', { rows: 3, placeholder: 'Ce que tu as fait ou observé' });
+    const fPhotos = h('input', { type: 'file', accept: 'image/*', multiple: true });
+    const enregistrer = async (ev) => {
       ev.preventDefault();
       const bouton = ev.target.querySelector('button[type=submit]');
       bouton.disabled = true;
       try {
-        const ids = [];
-        for (const f of fPhotos.files) {
-          const id = uid();
-          await U.photos.ecrire(id, await U.reduirePhoto(f));
-          ids.push(id);
-        }
-        const e = { id: uid(), date: fDate.value, type: fType.value, pid: fPlante.value || null, note: fNote.value.trim(), photos: ids };
-        if (fType.value === 'recolte' && fQte.value) { e.qte = +fQte.value; e.unite = fUnite.value; }
-        if (Synchro.prenom()) e.par = Synchro.prenom(); // le Jardinier dit qui a noté quand il transmet au groupe
+        const photos = [];
+        for (const f of fPhotos.files) { const id = uid(); await U.photos.ecrire(id, await U.reduirePhoto(f)); photos.push(id); }
+        const e = { date: fDate.value, type: fType.value, pid: fPlante.value || null, note: fNote.value.trim(), photos };
+        if (e.type === 'recolte' && fQte.value) { e.qte = +fQte.value; e.unite = fUnite.value; }
         jo.annee = +fDate.value.slice(0, 4);
-        App.changer((s) => s.journal.push(e));
-        App.toast('Entrée ajoutée au journal.');
+        fermer();
+        Jardin.noter(e, e.qte ? `Récolte notée : ${nombre(e.qte, 2)} ${e.unite}.` : 'Noté au journal.');
       } catch (err) {
         App.toast("Impossible d'enregistrer : " + err.message, true);
         bouton.disabled = false;
       }
     };
-
-    const annees = [...new Set([new Date().getFullYear(), ...App.etat.journal.map((e) => +e.date.slice(0, 4))])].sort((a, b) => b - a);
-    return h('div', { class: 'page' },
-      h('div', { class: 'page-tete' }, h('h1', {}, '📓 Journal du jardin'),
-        h('p', { class: 'note' }, 'Note tes semis, récoltes et observations, avec photos. Le bilan te sert à préparer la saison suivante.')),
-      h('div', { class: 'deux-blocs' },
-        h('section', { class: 'carte' }, h('h2', {}, 'Nouvelle entrée'),
-          h('form', { class: 'form-journal', onsubmit: enregistrerEntree },
-            h('div', { class: 'ligne-champ' }, fDate, fType), fPlante, zoneQte, fNote,
-            h('label', { class: 'champ' }, '📷 Photos', fPhotos),
-            h('button', { class: 'bouton primaire', type: 'submit' }, 'Ajouter au journal'))),
-        bilan(jo.annee)),
-      h('section', { class: 'carte' },
-        h('div', { class: 'tete-tableau' }, h('h2', {}, `Entrées (${entrees.length})`),
-          h('select', { 'aria-label': 'Année', onchange: (e) => { jo.annee = +e.target.value; App.rendre(); } }, annees.map((a) => h('option', { value: a, selected: a === jo.annee }, a))),
-          h('select', { 'aria-label': 'Type', onchange: (e) => { jo.type = e.target.value; App.rendre(); } }, h('option', { value: 'tous' }, 'Tous types'), Object.entries(TYPES_JOURNAL).map(([k, n]) => h('option', { value: k, selected: jo.type === k }, n))),
-          h('select', { 'aria-label': 'Plante', onchange: (e) => { jo.pid = e.target.value; App.rendre(); } }, h('option', { value: '' }, 'Toutes plantes'),
-            [...new Set(App.etat.journal.map((e) => e.pid).filter(Boolean))].map((id) => h('option', { value: id, selected: jo.pid === id }, PP()[id].n)))),
-        entrees.length ? h('ul', { class: 'entrees' }, entrees.map(entreeJournal)) : h('p', { class: 'vide' }, 'Aucune entrée.')));
+    const fermer = App.modal('Noter au journal', h('form', { class: 'formulaire', onsubmit: enregistrer },
+      h('div', { class: 'deux-colonnes' }, h('label', { class: 'champ' }, 'Quoi', fType), h('label', { class: 'champ' }, 'Date', fDate)),
+      h('label', { class: 'champ' }, 'Plante', fPlante), zoneQte,
+      h('label', { class: 'champ' }, 'Note', fNote), h('label', { class: 'champ' }, 'Photos', fPhotos),
+      h('button', { class: 'bouton primaire plein', type: 'submit' }, 'Enregistrer')));
+    (type === 'recolte' ? fQte : fNote).focus();
   };
 
   function entreeJournal(e) {
@@ -562,21 +502,19 @@
       if (urlsPhotos.has(id)) img.src = urlsPhotos.get(id);
       else Synchro.photo(id).then((b) => { if (b) { const u = URL.createObjectURL(b); urlsPhotos.set(id, u); img.src = u; } });
     }
+    const [ic, nom] = Jardin.JOURNAL[e.type] || ['📝', e.type];
     return h('li', { class: 'entree' },
-      h('div', { class: 'entree-tete' },
-        h('span', { class: 'entree-date' }, fmtDate(lireIso(e.date))),
-        h('span', {}, TYPES_JOURNAL[e.type] || e.type),
-        p ? h('span', {}, App.icone(p), ' ', p.n) : null,
-        e.qte ? h('strong', {}, `${e.qte} ${e.unite}`) : null,
-        e.par ? h('span', { class: 'sous' }, `par ${e.par}`) : null,
-        h('span', { class: 'espace' }),
-        h('button', { class: 'bouton-icone', 'aria-label': 'Supprimer', title: 'Supprimer', onclick: async () => {
-          if (!confirm('Supprimer cette entrée ?')) return;
-          for (const id of e.photos || []) { await U.photos.supprimer(id); Synchro.supprimerPhoto(id); }
-          App.changer((s) => s.journal.splice(s.journal.indexOf(e), 1));
-        } }, '🗑️')),
-      e.note ? h('p', {}, e.note) : null,
-      (e.photos || []).length ? vignettes : null);
+      h('span', { class: 'vignette', 'aria-hidden': 'true' }, h('span', { class: 'ic' }, p ? p.ic || ic : ic)),
+      h('div', { class: 'entree-corps' },
+        h('div', { class: 'entree-tete' }, h('strong', {}, nom, p ? ` : ${p.n}` : ''), e.qte ? h('span', { class: 'etiquette poids' }, `${nombre(e.qte, 2)} ${e.unite}`) : null),
+        h('div', { class: 'sous' }, fmtDate(lireIso(e.date)), e.par ? `, par ${e.par}` : ''),
+        e.note ? h('p', {}, e.note) : null,
+        (e.photos || []).length ? vignettes : null),
+      h('button', { class: 'bouton-icone', 'aria-label': 'Supprimer', title: 'Supprimer', onclick: async () => {
+        if (!confirm('Supprimer cette entrée ?')) return;
+        for (const id of e.photos || []) { await U.photos.supprimer(id); Synchro.supprimerPhoto(id); }
+        App.changer((s) => s.journal.splice(s.journal.indexOf(e), 1));
+      } }, Icone('supprimer', 18)));
   }
 
   function bilan(annee) {
@@ -589,47 +527,43 @@
     const tri = Object.entries(recoltes).sort((a, b) => b[1].kg - a[1].kg || b[1].pieces - a[1].pieces);
     const totalKg = tri.reduce((s, [, r]) => s + r.kg, 0);
     const problemes = ent.filter((e) => e.type === 'probleme');
-    const ajd = aujourdhui();
-    const taches = tachesPlan(ajd, ajouterJours(ajd, 14));
-    return h('section', { class: 'carte' },
+    const max = tri.length ? tri[0][1].kg : 0;
+    const quantite = (r) => [r.kg ? `${nombre(r.kg, r.kg < 10 ? 2 : 1)} kg` : null, r.pieces ? `${r.pieces} pièces` : null, r.bottes ? `${r.bottes} bottes` : null].filter(Boolean).join(' + ');
+    return h('section', { class: 'carte bilan' },
       h('h2', {}, `Bilan ${annee}`),
       tri.length ? [
-        h('p', {}, 'Récolté : ', h('strong', {}, `${totalKg.toFixed(1)} kg`), ` au total`),
-        h('ul', { class: 'liste-simple' }, tri.map(([id, r]) => h('li', {}, App.icone(PP()[id]), ` ${PP()[id].n} : `,
-          [r.kg ? `${r.kg.toFixed(r.kg < 10 ? 2 : 1)} kg` : null, r.pieces ? `${r.pieces} pièces` : null, r.bottes ? `${r.bottes} bottes` : null].filter(Boolean).join(' + ')))),
-      ] : h('p', { class: 'vide' }, 'Aucune récolte notée cette année.'),
-      problemes.length ? [h('h3', {}, `Problèmes notés (${problemes.length})`), h('ul', { class: 'liste-simple' }, problemes.slice(0, 6).map((e) =>
-        h('li', {}, `${fmtDate(lireIso(e.date))} – ${e.pid ? PP()[e.pid].n + ' : ' : ''}${e.note || ''}`)))] : null,
-      h('h3', {}, 'À faire ces 2 semaines'),
-      taches.length ? h('ul', { class: 'liste-simple' }, taches.slice(0, 8).map(({ p, s }) => h('li', {}, App.icone(p), ` ${Calendrier.libelle(s.type, p)} – ${p.n}`)))
-        : h('p', { class: 'vide' }, 'Rien de prévu dans ton plan.'));
+        h('p', { class: 'grand-chiffre' }, `${nombre(totalKg)} kg`, h('span', { class: 'sous' }, ' récoltés')),
+        h('ul', { class: 'recoltes' }, tri.map(([id, r]) => h('li', {}, App.icone(PP()[id] || {}), h('span', {}, (PP()[id] || { n: 'Plante retirée' }).n), h('b', {}, quantite(r)),
+          max && r.kg ? h('i', { style: { width: Math.max(3, (r.kg / max) * 100) + '%' } }) : null))),
+      ] : h('p', { class: 'note' }, 'Aucune récolte pesée cette année.'),
+      problemes.length ? [h('h3', {}, 'Problèmes notés'), h('ul', { class: 'liste-simple' }, problemes.slice(0, 6).map((e) =>
+        h('li', {}, `${fmtDate(lireIso(e.date))}, ${e.pid && PP()[e.pid] ? PP()[e.pid].n + ' : ' : ''}${e.note || ''}`)))] : null);
   }
 
   // ---------- Réglages ----------
   Vues.reglages = function () {
     const lieu = App.etat.lieu;
     return h('div', { class: 'page' },
-      h('div', { class: 'page-tete' }, h('h1', {}, '⚙️ Réglages')),
-      Synchro.carte(),
+      tete('Réglages'),
       h('div', { class: 'deux-blocs' },
-        h('section', { class: 'carte' }, h('h2', {}, '📍 Lieu du potager'),
-          lieu ? h('p', {}, h('strong', {}, lieu.nom), lieu.detail ? ` – ${lieu.detail}` : '', h('br'), h('span', { class: 'sous' }, `${lieu.lat.toFixed(3)}, ${lieu.lon.toFixed(3)}${App.climat.elev != null ? ` · altitude du point météo ${Math.round(App.climat.elev)} m` : ''}`)) : h('p', { class: 'note' }, 'Aucun lieu défini.'),
+        h('section', { class: 'carte' }, h('h2', {}, 'Lieu du potager'),
+          lieu ? h('p', {}, h('strong', {}, lieu.nom), lieu.detail ? `, ${lieu.detail}` : '', h('br'), h('span', { class: 'sous' }, `${lieu.lat.toFixed(3)}, ${lieu.lon.toFixed(3)}${App.climat.elev != null ? ` · altitude du point météo ${Math.round(App.climat.elev)} m` : ''}`)) : h('p', { class: 'note' }, 'Aucun lieu défini.'),
           choixLieu(() => App.aller('maintenant')),
-          lieu ? h('button', { class: 'bouton petit', onclick: async () => { App.toast('Mise à jour…'); await App.chargerMeteo(true); App.rendre(); App.toast(App.erreurMeteo || 'Météo mise à jour.', !!App.erreurMeteo); } }, '🔄 Recharger la météo') : null),
-        h('section', { class: 'carte' }, h('h2', {}, '❄️ Prudence face au gel'),
+          lieu ? h('button', { class: 'bouton petit', onclick: async () => { App.toast('Mise à jour…'); await App.chargerMeteo(true); App.rendre(); App.toast(App.erreurMeteo || 'Météo mise à jour.', !!App.erreurMeteo); } }, [Icone('actualiser', 16), 'Recharger la météo']) : null),
+        h('section', { class: 'carte' }, h('h2', {}, 'Prudence face au gel'),
           h('p', { class: 'note' }, "Les dates de gelée varient d'une année à l'autre. Choisis le niveau de risque accepté pour la dernière gelée de printemps (et la première d'automne)."),
-          [[0.5, '50 % – date moyenne (une année sur deux il gèlera encore après)'], [0.8, '80 % – conseillé'], [0.9, '90 % – très prudent']].map(([v, n]) =>
+          [[0.5, '50 % : date moyenne (une année sur deux, il gèlera encore après)'], [0.8, '80 % : conseillé'], [0.9, '90 % : très prudent']].map(([v, n]) =>
             h('label', { class: 'radio' }, h('input', { type: 'radio', name: 'risque', checked: App.etat.risque === v, onchange: () => { App.etat.risque = v; App.majContexte(); App.sauver(); App.rendre(); } }), ' ', n)),
           !App.climat.defaut ? h('p', { class: 'note' }, `Sur ${App.climat.dgAnnees.length} ans : dernière gelée la plus précoce ${fmtDate(U.dateDuJour(2001, Math.max(1, Math.min(...App.climat.dgAnnees))))}, la plus tardive ${fmtDate(U.dateDuJour(2001, Math.max(...App.climat.dgAnnees)))}.`) : null)),
       h('div', { class: 'deux-blocs' },
-        h('section', { class: 'carte' }, h('h2', {}, '💾 Sauvegarde'),
+        h('section', { class: 'carte' }, h('h2', {}, 'Sauvegarde'),
           h('p', { class: 'note' }, Synchro.connecte()
             ? `Ton potager est enregistré sur le serveur et dans ce navigateur. Une sauvegarde de temps en temps reste une bonne précaution.`
             : "Tes données restent dans ce navigateur, sur cet ordinateur. Exporte-les régulièrement pour ne rien perdre, ou pour les transférer sur un autre appareil."),
           h('div', { class: 'boutons' },
-            h('button', { class: 'bouton primaire', onclick: () => exporter(true) }, '⬇️ Tout exporter (avec photos)'),
-            h('button', { class: 'bouton', onclick: () => exporter(false) }, '⬇️ Exporter sans photos'),
-            h('label', { class: 'bouton' }, '⬆️ Importer une sauvegarde', h('input', { type: 'file', accept: '.json,application/json', hidden: true, onchange: importer }))),
+            h('button', { class: 'bouton primaire', onclick: () => exporter(true) }, [Icone('telecharger', 18), 'Tout exporter (avec photos)']),
+            h('button', { class: 'bouton', onclick: () => exporter(false) }, [Icone('telecharger', 18), 'Exporter sans photos']),
+            h('label', { class: 'bouton' }, Icone('importer', 18), 'Importer une sauvegarde', h('input', { type: 'file', accept: '.json,application/json', hidden: true, onchange: importer }))),
           h('hr'),
           h('button', { class: 'bouton danger petit', onclick: () => {
             if (!confirm(Synchro.connecte()
@@ -640,12 +574,21 @@
             indexedDB.deleteDatabase('potager');
             location.reload();
           } }, 'Tout effacer')),
-        h('section', { class: 'carte' }, h('h2', {}, '📚 Sources et méthode'),
+        h('section', { class: 'carte' }, h('h2', {}, 'Apparence'),
+          h('p', { class: 'note' }, 'Sur cet appareil seulement.'),
+          h('div', { class: 'segmente', role: 'group', 'aria-label': 'Apparence' }, [[null, 'ecran', "Comme l'appareil"], ['light', 'soleil', 'Clair'], ['dark', 'lune', 'Sombre']].map(([v, ic, n]) =>
+            h('button', { class: App.theme() === v ? 'actif' : '', 'aria-pressed': String(App.theme() === v), onclick: () => { App.changerTheme(v); App.rendre(); } }, Icone(ic, 17), n))),
+          h('h2', { class: 'suite' }, 'Compte et partage'),
+          h('p', { class: 'note' }, Synchro.connecte() ? `Potager « ${Synchro.nomJardin()} » en ligne.` : 'Ton potager est seulement dans ce navigateur.'),
+          boutonVers('compte', Synchro.connecte() ? 'Gérer mon compte' : 'Se connecter'))),
+      h('section', { class: 'carte prose' }, h('h2', {}, 'Sources et méthode'),
           h('p', {}, "Les données des plantes (espacements, températures de germination, durées de culture, durée de vie des graines) sont des valeurs courantes, compilées à partir des références ci-dessous et de la pratique jardinière. Elles restent indicatives : en cas de doute, suis les indications de ton sachet."),
           h('p', {}, "Calendrier : chaque plante a ses fenêtres en semaines autour des dates de gelée. Ces dates viennent des 20 dernières années de météo à ta position (températures minimales journalières à 2 m), au niveau de prudence choisi. Les semis en place attendent en plus que le sol atteigne la température de germination (moyenne sur 20 ans), et l'écran Maintenant vérifie la température prévue."),
           h('p', {}, "Associations : « prouvé par des essais » = effet mesuré dans des publications ; « raison pratique » = logique sanitaire (maladies ou ravageurs communs) ; « tradition » = conseil courant non démontré."),
-          h('ul', { class: 'sources' }, SOURCES.map((s) => h('li', {}, h('a', { href: s.u, target: '_blank', rel: 'noopener' }, s.n)))))));
+          h('ul', { class: 'sources' }, SOURCES.map((s) => h('li', {}, h('a', { href: s.u, target: '_blank', rel: 'noopener' }, s.n))))));
   };
+
+  Vues.compte = () => Synchro.vue();
 
   async function exporter(avecPhotos) {
     const donnees = { app: 'mon-potager', version: 1, exporte: new Date().toISOString(), etat: App.etat };

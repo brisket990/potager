@@ -52,7 +52,7 @@ Chaque modification relit le potager, l'applique et l'envoie avec la version sui
 
 ## Mise en place
 
-1. Dans l'app (compte propriétaire) : Réglages → Compte et potager partagé → « Créer un code d'invitation ».
+1. Dans l'app (compte propriétaire) : Compte → « Créer un code d'invitation ».
 2. Sur la machine de l'agent, dans une copie de ce dépôt :
 
    ```bash

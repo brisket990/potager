@@ -302,7 +302,7 @@
   function ouvrir() {
     const zones = zonesCultivables(App.plan().objets);
     const corps = h('div', { class: 'auto' });
-    const fermer = App.modal('🪄 Arrangement automatique', corps, true);
+    const fermer = App.modal('Arrangement automatique', corps, true);
     if (!zones.length) {
       remplacer(corps, ...corps.childNodes, h('p', {}, "Dessine d'abord tes bacs, carrés, pots ou ta serre sur le plan : l'arrangement automatique les remplit."),
         h('button', { class: 'bouton', onclick: fermer }, 'Compris'));
@@ -328,12 +328,12 @@
     const ajout = h('select', { 'aria-label': 'Ajouter une plante', onchange: (e) => {
       if (!e.target.value) return;
       c.extras.push(e.target.value); App.sauver(); remplacer(corps); reglages(corps, fermer);
-    } }, h('option', { value: '' }, '➕ Ajouter une plante (à acheter)…'),
+    } }, h('option', { value: '' }, 'Ajouter une plante (à acheter)…'),
       PLANTES.filter((p) => !plantes.includes(p) && !(p.per && p.esp[0] >= 150)).map((p) => h('option', { value: p.id }, p.n)));
 
     remplacer(corps, ...corps.childNodes, 
       h('p', { class: 'note' }, "L'app place tes cultures dans les bacs, pots et abris du plan selon le soleil réellement reçu, la rotation, les associations et le calendrier. Tu pourras tout ajuster ensuite, ou annuler."),
-      !App.soleil ? h('div', { class: 'alerte chaud' }, "☀️ Pas encore de carte d'ensoleillement : l'arrangement supposera du soleil partout. ",
+      !App.soleil ? h('div', { class: 'alerte chaud' }, [Icone('soleil', 16), " Pas encore de carte d'ensoleillement : l'arrangement supposera du soleil partout. "],
         h('button', { class: 'lien', onclick: () => { fermer(); Terrain.calculerSoleil(); } }, 'Calculer le soleil d\'abord')) : null,
       h('div', { class: 'ligne-champ aligne' },
         h('label', { class: 'champ-ligne' }, 'Personnes au foyer ', h('input', { type: 'number', min: 1, max: 20, class: 'num', value: c.personnes,
@@ -354,7 +354,7 @@
   }
 
   async function lancer(corps, fermer, graine) {
-    remplacer(corps, h('p', {}, '⏳ Calcul en cours…'));
+    remplacer(corps, h('p', {}, 'Calcul en cours…'));
     await new Promise((ok) => setTimeout(ok, 30));
     const c = cfg();
     let res;
@@ -379,7 +379,7 @@
       h('p', { class: 'note' }, 'Clique sur une zone du plan pour voir pourquoi elle a été placée là. ⚠️ = compromis (un peu moins de soleil ou rotation imparfaite).'),
       h('div', { class: 'boutons' },
         h('button', { class: 'bouton primaire', onclick: () => { appliquer(res, c.garder); fermer(); } }, 'Appliquer au plan'),
-        h('button', { class: 'bouton', onclick: () => lancer(corps, fermer, graine + 7919) }, '🔀 Autre proposition'),
+        h('button', { class: 'bouton', onclick: () => lancer(corps, fermer, graine + 7919) }, [Icone('actualiser', 16), ' Autre proposition']),
         h('button', { class: 'bouton', onclick: () => { remplacer(corps); reglages(corps, fermer); } }, 'Modifier les réglages')));
   }
 
