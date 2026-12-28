@@ -50,7 +50,7 @@ PocketBase ne garde pas les mots de passe en clair : personne ne peut « renvoye
 L'app propose « Mot de passe oublié ? » sur l'écran de connexion (site et appli). Pour que l'e-mail parte, le serveur doit connaître une boîte d'envoi :
 
 1. **Boîte d'envoi** : avec Gmail, activer la validation en deux étapes puis créer un « mot de passe d'application » (https://myaccount.google.com/apppasswords). Un compte Brevo gratuit convient aussi.
-2. **Tableau de bord → Settings → Mail settings** : nom et adresse de l'expéditeur, activer « Use SMTP mail server », puis serveur `smtp.gmail.com`, port `465`, identifiant = l'adresse Gmail, mot de passe = le mot de passe d'application, TLS « Always ». Save, puis « Send test email » pour vérifier.
+2. **Tableau de bord → Settings → Mail settings** : nom et adresse de l'expéditeur, activer « Use SMTP mail server », puis serveur `smtp.gmail.com`, port `587`, identifiant = l'adresse Gmail, mot de passe = le mot de passe d'application (les autres options restent telles quelles). Save, puis « Send test email » pour vérifier.
 3. **Modèle de l'e-mail** : collection `users` → ⚙️ → Options → « Default Password reset email template ». Sujet : `Mon potager : nouveau mot de passe`. Contenu :
 
 ```html
