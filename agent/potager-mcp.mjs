@@ -168,6 +168,8 @@ async function sauvegarde(args) {
   if (!options.has('--marque-seule')) {
     const r = await sauvegarder(pg, dossier);
     console.log(`Copie faite : ${r.fichier} (${r.journal} entrées au journal, ${r.graines} sachets, ${r.photos} photos dont ${r.nouvelles} nouvelles).`);
+    if (r.remises) console.log(`${r.remises} photo(s) remise(s) sur le serveur.`);
+    console.log(r.ranger.erreur ? `⚠️ Copie non rangée sur le serveur (${r.ranger.erreur}).` : `Dates disponibles dans « Revenir en arrière » : ${r.ranger.dates}.`);
     if (r.manquantes.length) console.log(`${r.manquantes.length} photo(s) pas encore sur le serveur : reprises au prochain passage.`);
   }
   if (!options.has('--sans-marque')) await marquer(pg, nom, dossier);

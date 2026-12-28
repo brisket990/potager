@@ -18,7 +18,13 @@ Les copies contiennent les données du foyer (lieu, prénoms, photos) : jamais d
 
 Sur le site, Réglages → Sauvegarde affiche la date de la dernière copie. Si plus aucune copie ne passe pendant une semaine, un avertissement apparaît dans Maintenant (site) et Aujourd'hui (appli).
 
-## Restaurer
+## Revenir en arrière
+
+Sur le site, connecté : Réglages → Sauvegarde → « Revenir en arrière ». On choisit une date, on voit ce qui change, puis on reprend tout ou seulement le plan, les graines, le journal ou les réglages. Une copie de l'état actuel est gardée juste avant, pour pouvoir changer d'avis.
+
+Ces dates sont rangées sur le serveur (collection `copies`, voir [pocketbase/LISEZMOI.md](../pocketbase/LISEZMOI.md)) par la copie de nuit : si une date du dépôt privé y manque, elle est ajoutée au passage suivant. Les photos supprimées du serveur entre-temps y sont remises par la copie de nuit suivante.
+
+## Restaurer si le serveur est perdu
 
 1. Dans le dépôt privé, « Code » → « Download ZIP », puis décompresser.
 2. Sur le site, Réglages → « Importer une sauvegarde » : choisir la copie voulue **et** les photos en même temps (mettre la copie dans le dossier `photos`, puis tout sélectionner avec Ctrl+A).

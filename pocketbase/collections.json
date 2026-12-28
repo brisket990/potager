@@ -88,5 +88,31 @@
     "indexes": [
       "CREATE UNIQUE INDEX `idx_photos_jardin_cle` ON `photos` (`jardin`, `cle`)"
     ]
+  },
+  {
+    "id": "pbc_copies",
+    "name": "copies",
+    "type": "base",
+    "system": false,
+    "listRule": "@request.auth.id != \"\" && (jardin.proprietaire = @request.auth.id || jardin.membres_via_jardin.utilisateur ?= @request.auth.id)",
+    "viewRule": "@request.auth.id != \"\" && (jardin.proprietaire = @request.auth.id || jardin.membres_via_jardin.utilisateur ?= @request.auth.id)",
+    "createRule": "@request.auth.id != \"\" && cree_par = @request.auth.id && (jardin.proprietaire = @request.auth.id || jardin.membres_via_jardin.utilisateur ?= @request.auth.id)",
+    "updateRule": "@request.auth.id != \"\" && (jardin.proprietaire = @request.auth.id || jardin.membres_via_jardin.utilisateur ?= @request.auth.id) && @request.body.jardin:isset = false && @request.body.cle:isset = false",
+    "deleteRule": "@request.auth.id != \"\" && (jardin.proprietaire = @request.auth.id || jardin.membres_via_jardin.utilisateur ?= @request.auth.id)",
+    "fields": [
+      { "id": "text_id_copies00", "name": "id", "type": "text", "system": true, "primaryKey": true, "required": true, "min": 15, "max": 15, "pattern": "^[a-z0-9]+$", "autogeneratePattern": "[a-z0-9]{15}", "hidden": false, "presentable": false },
+      { "id": "rel_jard_copies0", "name": "jardin", "type": "relation", "system": false, "required": true, "collectionId": "pbc_jardins", "cascadeDelete": true, "minSelect": 0, "maxSelect": 1, "hidden": false, "presentable": false },
+      { "id": "text_cle_copies0", "name": "cle", "type": "text", "system": false, "required": true, "min": 1, "max": 40, "pattern": "", "autogeneratePattern": "", "primaryKey": false, "hidden": false, "presentable": true },
+      { "id": "sel_orig_copies0", "name": "origine", "type": "select", "system": false, "required": true, "values": ["nuit", "avant"], "maxSelect": 1, "hidden": false, "presentable": false },
+      { "id": "date_mom_copies0", "name": "moment", "type": "date", "system": false, "required": true, "min": "", "max": "", "hidden": false, "presentable": false },
+      { "id": "json_res_copies0", "name": "resume", "type": "json", "system": false, "required": false, "maxSize": 2000, "hidden": false, "presentable": false },
+      { "id": "json_don_copies0", "name": "donnees", "type": "json", "system": false, "required": true, "maxSize": 5242880, "hidden": false, "presentable": false },
+      { "id": "rel_cree_copies0", "name": "cree_par", "type": "relation", "system": false, "required": false, "collectionId": "_pb_users_auth_", "cascadeDelete": false, "minSelect": 0, "maxSelect": 1, "hidden": false, "presentable": false },
+      { "id": "auto_crea_copies", "name": "created", "type": "autodate", "system": false, "onCreate": true, "onUpdate": false, "hidden": false, "presentable": false },
+      { "id": "auto_maj_copies0", "name": "updated", "type": "autodate", "system": false, "onCreate": true, "onUpdate": true, "hidden": false, "presentable": false }
+    ],
+    "indexes": [
+      "CREATE UNIQUE INDEX `idx_copies_jardin_cle` ON `copies` (`jardin`, `cle`)"
+    ]
   }
 ]

@@ -159,15 +159,25 @@ export class Potager {
   }
 
   // Envoie une photo (fichier local, ex. reçue sur Telegram) et renvoie sa clé pour le journal.
-  async envoyerPhoto(chemin) {
+  // Avec une clé : remet une photo déjà connue du journal (restauration).
+  async envoyerPhoto(chemin, cle = U.uid()) {
     const type = TYPES_IMAGE[extname(chemin).toLowerCase()];
     if (!type) throw new Error(`Format de photo non pris en charge : ${chemin}`);
-    const cle = U.uid();
     const f = new FormData();
     f.append('jardin', this.jardin.id); f.append('cle', cle); f.append('ajoute_par', this.moi());
     f.append('fichier', new Blob([readFileSync(chemin)], { type }), cle + extname(chemin).toLowerCase());
     await this.api('POST', '/api/collections/photos/records', undefined, f);
     return cle;
+  }
+
+  // Tous les éléments d'une collection de ce potager (sans les champs lourds : préciser `champs`).
+  async tout(collection, champs) {
+    const res = [], filtre = encodeURIComponent(`jardin='${this.jardin.id}'`);
+    for (let page = 1; ; page++) {
+      const l = await this.api('GET', `/api/collections/${collection}/records?perPage=200&page=${page}&skipTotal=1&sort=id&fields=${champs}&filter=${filtre}`);
+      res.push(...l.items);
+      if (l.items.length < 200) return res;
+    }
   }
 
   // Fiche d'une photo du journal sur le serveur (null si elle n'y est pas encore : l'envoi depuis un téléphone

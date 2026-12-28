@@ -10,6 +10,7 @@ Adresse : https://pb.xothiques.duckdns.org (service « pocketbase » du projet �
 | `membres` | Qui a accès à quel jardin (`proprietaire` ou `membre`), avec le prénom affiché |
 | `invitations` | Codes d'invitation : le code est l'identifiant de l'invitation (15 caractères), valable jusqu'à `expire` |
 | `photos` | Photos du journal (`cle` = identifiant de la photo dans l'état), fichiers protégés |
+| `copies` | Copies datées du potager, pour « Revenir en arrière » : `cle` = le jour (`2026-12-28`), `origine` = `nuit` (copie automatique) ou `avant` (faite par le site juste avant un retour en arrière), `moment`, `donnees` (l'état), `resume` (nombres affichés dans la liste) |
 
 Règles d'accès :
 - un jardin n'est visible et modifiable que par son propriétaire et ses membres ; personne ne peut en changer le propriétaire ;
@@ -17,12 +18,13 @@ Règles d'accès :
 - seul le propriétaire crée ou supprime les invitations ;
 - on rejoint un jardin en créant sa fiche `membres` avec une invitation valide (non expirée) de ce jardin ;
 - chacun peut quitter un jardin, le propriétaire peut retirer un membre ;
+- les copies datées ne sont visibles que par le propriétaire et les membres du jardin ;
 - la carte d'ensoleillement n'est pas envoyée : chaque appareil la recalcule.
 
 ## Mise en place (une seule fois)
 
 1. **Compte administrateur** : dans Coolify, ouvrir Potager → production → pocketbase → Logs, copier le lien contenant `/_/#/pbinstal/`, remplacer `http://0.0.0.0:8080` par `https://pb.xothiques.duckdns.org`, l'ouvrir et créer le compte. Lien expiré : redémarrer le service, un nouveau lien apparaît.
-2. **Importer les collections** : Settings → Import collections → « Load from JSON file » → choisir `collections.json` → **activer « Merge with the existing collections »** → Review → Confirm. Sans cette option, PocketBase supprimerait `users` et ses collections internes (erreur « The relation collection doesn't exist ») : dans « Detected changes », il ne doit y avoir aucune ligne « Deleted », seulement les 4 ajouts.
+2. **Importer les collections** : Settings → Import collections → « Load from JSON file » → choisir `collections.json` → **activer « Merge with the existing collections »** → Review → Confirm. Sans cette option, PocketBase supprimerait `users` et ses collections internes (erreur « The relation collection doesn't exist ») : dans « Detected changes », il ne doit y avoir aucune ligne « Deleted », seulement les 5 ajouts.
 3. **Inscription seulement avec un code** : collection `users` → ⚙️ :
    - onglet Fields : « New field » → Relation, nom `invitation`, collection `invitations`, une seule valeur, non obligatoire → Save ;
    - onglet API Rules : **Create rule** = `invitation.expire > @now` → Save.
@@ -83,9 +85,12 @@ Puis arrêter et redémarrer le service. Vérification : https://pb.xothiques.du
 
 Quand `collections.json` change, le réimporter comme à l'étape 2 (avec « Merge with the existing collections » activé) : « Detected changes » doit montrer seulement des collections modifiées (« Changed »), aucune « Deleted ». Les données ne sont pas touchées.
 
+Décembre 2026 : ajout de `copies` (« Added »), et règle de `jardins` sur la version (« Changed ») si elle n'avait pas encore été réimportée. Tant que `copies` manque, le reste de l'app marche normalement et « Revenir en arrière » l'explique.
+
 ## Parcours dans l'app (`potager/js/synchro.js`)
 
 - Synchronisation : `jardins.donnees` contient tout l'état de l'app sauf la saison affichée (propre à chaque appareil). Chaque envoi fait `version + 1` ; en cas de modifications des deux côtés, fusion à trois (dernier état commun, cet appareil, serveur), élément par élément pour les listes avec `id`. Les changements des autres arrivent en direct (abonnement temps réel à `jardins/<id>`).
+- Retour en arrière (`copies.js`) : liste de `copies`, comparaison avec l'état actuel, copie `avant` obligatoire, puis remplacement des parties choisies (plan, graines et achats, journal, lieu et réglages) et envoi comme une modification ordinaire. Les copies de nuit viennent de `agent/sauvegarde.mjs` : 30 dernières, puis une par mois ; les copies `avant` sont effacées après 60 jours.
 - Photos : envoyées dans `photos` (`cle` = identifiant de la photo dans le journal), téléchargées à l'affichage sur les autres appareils.
 - Lien d'invitation : `…/#code=<code>` ouvre directement le formulaire d'inscription avec le code.
 - Inscription : `users` créé avec `email`, `password`, `passwordConfirm`, `invitation` = code ; puis connexion ; puis création de la fiche `membres` (`role: "membre"`, `invitation` = code, `jardin` = le jardin de l'invitation).

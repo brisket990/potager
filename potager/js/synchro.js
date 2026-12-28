@@ -407,6 +407,19 @@
     } catch { /* hors ligne : la photo restera sur le serveur */ }
   }
 
+  // ---------- Copies datées (« Revenir en arrière », copies.js) ----------
+  // Du plus récent au plus ancien, sans le contenu.
+  const copies = async () => (await api('GET', `/api/collections/copies/records?perPage=200&sort=-moment&fields=id,cle,origine,moment,resume&${filtre(`jardin='${S.meta.jardin}'`)}`)).items;
+  const copie = async (id) => (await api('GET', '/api/collections/copies/records/' + id)).donnees;
+  // Garde le potager tel qu'il est maintenant. Même résumé que agent/sauvegarde.mjs.
+  const garderCopie = () => {
+    const d = partage(App.etat);
+    return api('POST', '/api/collections/copies/records', { jardin: S.meta.jardin, cle: 'avant-' + U.uid(), origine: 'avant', moment: new Date().toISOString(), donnees: d, cree_par: moi(),
+      resume: { plan: Object.values(d.plans || {}).reduce((n, p) => n + (p.objets || []).length, 0), graines: d.graines.length, journal: d.journal.length } });
+  };
+  // Remplace tout le potager ici, puis l'envoie aux autres.
+  function remplacer(etat) { appliquer(etat); App.sauver(); }
+
   // ---------- Affichage ----------
   const STATUTS = { ok: ['nuage', 'Synchronisé'], envoi: ['envoi', 'Envoi…'], 'hors-ligne': ['horsLigne', 'Hors ligne'], session: ['verrou', 'Se reconnecter'], local: ['compte', 'Se connecter'] };
 
@@ -678,6 +691,7 @@
 
   window.Synchro = {
     demarrer, vue, indicateur, lireLien, photo, supprimerPhoto, fusionner,
+    copies, copie, garderCopie, remplacer,
     // Appelé à chaque enregistrement local : l'envoi part quelques instants après la dernière modification.
     modifie() {
       if (!S.meta) return;

@@ -584,6 +584,7 @@
             : "Tes données restent dans ce navigateur, sur cet ordinateur. Exporte-les régulièrement pour ne rien perdre, ou pour les transférer sur un autre appareil."),
           copiesAuto(),
           h('div', { class: 'boutons' },
+            Synchro.connecte() ? h('button', { class: 'bouton', onclick: Copies.ouvrir }, Icone('retour', 18), 'Revenir en arrière') : null,
             h('button', { class: 'bouton primaire', onclick: () => exporter(true) }, [Icone('telecharger', 18), 'Tout exporter (avec photos)']),
             h('button', { class: 'bouton', onclick: () => exporter(false) }, [Icone('telecharger', 18), 'Exporter sans photos']),
             h('label', { class: 'bouton' }, Icone('importer', 18), 'Importer une sauvegarde', h('input', { type: 'file', accept: '.json,application/json,image/*', multiple: true, hidden: true, onchange: importer }))),
@@ -652,7 +653,9 @@
       for (const [k, u] of Object.entries(d.photos || {})) await U.photos.ecrire(k, await U.dataUrlVersBlob(u));
       const cles = new Set((d.etat.journal || []).flatMap((x) => x.photos || []));
       for (const x of fichiers) { const k = x.name.replace(/\.\w+$/, ''); if (x !== f && cles.has(k)) await U.photos.ecrire(k, new Blob([await x.arrayBuffer()], { type: x.type || 'image/jpeg' })); }
-      App.etat = d.etat;
+      const { sauvegardes } = App.etat; // passages de la copie automatique : ceux d'aujourd'hui, pas ceux du fichier
+      App.etat = Object.assign(App.etatDefaut(), d.etat);
+      if (sauvegardes) App.etat.sauvegardes = sauvegardes;
       App.sauver();
       await App.chargerMeteo();
       App.rendre();
