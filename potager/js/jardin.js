@@ -19,6 +19,8 @@
   // Ajoute une entrée datée d'aujourd'hui (sauf date donnée), avec un bouton Annuler.
   function noter(e, message, par = Synchro.prenom()) {
     const entree = { id: uid(), date: isoDate(aujourdhui()), photos: [], ...e };
+    const lieu = entree.lieu && App.lieuParCode(entree.lieu);
+    if (lieu) entree.lieu = App.codeLieu(lieu.obj); else delete entree.lieu;
     if (par) entree.par = par; // le Jardinier dit qui a noté quand il transmet au groupe
     App.changer((s) => s.journal.push(entree));
     App.toast(message || 'Noté au journal.', false, {
@@ -32,19 +34,20 @@
 
   // ---------- Tâches ----------
   // Cultures du plan à semer, planter ou récolter dans les deux semaines (récoltes : seulement celles qui ont commencé).
-  function taches() {
+  // `l` (App.lieuParCode) : seulement celles de cet emplacement. Le plan de l'an dernier compte pour ce qui passe l'hiver.
+  function taches(l = null) {
     const ajd = aujourdhui(), fin = ajouterJours(ajd, 14), res = new Map();
-    for (const annee of [ajd.getFullYear(), ajd.getFullYear() + 1]) {
+    for (const annee of [ajd.getFullYear() - 1, ajd.getFullYear(), ajd.getFullYear() + 1]) {
       const plan = App.etat.plans[annee];
       if (!plan) continue;
-      for (const o of plan.objets) {
+      for (const o of l ? culturesDe(l, annee) : plan.objets) {
         const p = o.t === 'plante' && PP()[o.pid];
-        if (!p) continue;
+        if (!p || (p.per && annee < ajd.getFullYear())) continue;
         const decal = App.decalage(o, plan.objets);
-        for (const s of Calendrier.fenetres(p, App.ctx, annee, decal)) {
+        for (const s of App.fenetresDe(o, plan.objets, annee)) {
           if (s.fin < ajd || s.debut > fin || (s.type === 'rec' && s.debut > ajd)) continue;
           const cle = `${p.id}|${s.type}`;
-          const t = res.get(cle) || { p, s, plants: 0, abri: false };
+          const t = res.get(cle) || { p, s, plants: 0, abri: false, lieu: l && l.obj.code };
           t.plants += App.nbPlants(o); t.abri ||= decal > 0;
           if (s.debut < t.s.debut) t.s = s;
           res.set(cle, t);
@@ -58,7 +61,7 @@
   function tacheFaite(t) {
     const type = typeJournal(t.s.type, t.p);
     const depuis = isoDate(t.s.type === 'rec' || t.s.debut > aujourdhui() ? aujourdhui() : t.s.debut);
-    return App.etat.journal.some((e) => e.pid === t.p.id && e.type === type && e.date >= depuis);
+    return App.etat.journal.some((e) => e.pid === t.p.id && e.type === type && e.date >= depuis && (!t.lieu || !e.lieu || e.lieu === t.lieu));
   }
   const quand = (s) => (s.debut <= aujourdhui() ? `jusqu'au ${fmtDate(s.fin)}` : `à partir du ${fmtDate(s.debut)}`);
 
@@ -82,10 +85,60 @@
     return [...res.values()];
   }
 
+  // ---------- Un emplacement (page ouverte par son étiquette) ----------
+  // Cultures d'un emplacement (App.lieuParCode) dans le plan d'une année : celles dont le centre est dedans.
+  function culturesDe(l, annee) {
+    const objets = (App.etat.plans[annee] || { objets: [] }).objets, c = App.memeLieu(l.obj, objets);
+    return c ? objets.filter((o) => o.t === 'plante' && PP()[o.pid] && G.dedans(G.centre(o), c)) : [];
+  }
+  // Ce qui y pousse aujourd'hui, ce qui viendra ensuite, et ce qu'on y a noté.
+  function emplacement(l) {
+    const ajd = aujourdhui(), an = ajd.getFullYear(), ici = [], ensuite = [];
+    for (const annee of [an - 1, an, an + 1]) {
+      for (const o of culturesDe(l, annee)) {
+        if (annee < an && PP()[o.pid].per) continue;
+        const objets = App.etat.plans[annee].objets;
+        let occ = App.occupation(o, objets, annee);
+        // Semée au printemps ou à l'automne sans que le plan le dise : elle est là si c'est la saison de la récolter.
+        if (occ && occ.fin < ajd) occ = App.fenetresDe(o, objets, annee).find((s) => s.type === 'rec' && s.debut <= ajd && s.fin >= ajd);
+        if (!occ) continue;
+        const x = { o, p: PP()[o.pid], occ, annee, plants: App.nbPlants(o) };
+        if (occ.debut <= ajd) ici.push(x);
+        else if (!(occ.vivace && ici.some((y) => y.p === x.p))) ensuite.push(x);
+      }
+    }
+    const parDate = (a, b) => a.occ.debut - b.occ.debut;
+    return { ici: ici.sort(parDate), ensuite: ensuite.sort(parDate),
+      journal: l.obj.code ? App.etat.journal.filter((e) => e.lieu === l.obj.code).sort((a, b) => b.date.localeCompare(a.date)) : [] };
+  }
+  // Emplacements proposés dans « Où ? » au moment de noter : ceux du plan de l'année, sinon du dernier plan.
+  function emplacements() {
+    const an = new Date().getFullYear(), avec = (a) => ((App.etat.plans[a] || { objets: [] }).objets.some((o) => App.LIEUX[o.t]) ? a : null);
+    const annee = avec(an) || avec(an + 1) || Object.keys(App.etat.plans).map(Number).sort((a, b) => b - a).find(avec);
+    const objets = annee ? App.etat.plans[annee].objets : [];
+    return objets.filter((o) => App.LIEUX[o.t]).map((o) => ({ ref: o.code || o.id, nom: App.nomLieu(o, objets), obj: o, annee }));
+  }
+  // Liste « Où ? » : `ref` déjà choisi (code ou id). Null si le plan n'a pas d'emplacement.
+  function choixLieu(ref) {
+    const liste = emplacements(), l = ref && App.lieuParCode(ref);
+    const choisi = l && (liste.find((x) => x.obj === App.memeLieu(l.obj, liste.map((y) => y.obj))) || { ref, nom: l.nom });
+    if (choisi && !liste.includes(choisi)) liste.unshift(choisi);
+    return liste.length ? h('select', {}, h('option', { value: '' }, 'Sans préciser'), liste.map((x) => h('option', { value: x.ref, selected: x === choisi }, x.nom))) : null;
+  }
+  const nomLieuNote = (e) => { const l = e.lieu && App.lieuParCode(e.lieu); return l ? l.nom : null; };
+
+  // Prévu et réel, plante par plante, pour les récoltes d'une année (le plus grand écart d'abord).
+  const comparaisons = (annee) => [...new Set(App.etat.journal.map((e) => e.pid).filter((id) => PP()[id]))]
+    .map((id) => App.comparer(id, annee)).filter(Boolean).sort((a, b) => Math.abs(b.ecart) - Math.abs(a.ecart) || a.p.n.localeCompare(b.p.n));
+
   // ---------- Alertes météo ----------
   // Des 3 prochains jours, pour ce qui est en terre (même logique que celles du Jardinier, en plus court).
   function alertes() {
-    if (!App.prev) return [];
+    const res = [];
+    // Copies automatiques arrêtées (elles notent leur passage dans App.etat.sauvegardes).
+    const derniere = Object.values(App.etat.sauvegardes || {}).map((s) => s.date).sort().pop(), retard = derniere ? Math.floor((Date.now() - new Date(derniere)) / U.JOUR) : 0;
+    if (retard > 7) res.push({ classe: 'ambre', icone: 'nuage', titre: `Pas de copie de sauvegarde depuis ${retard} jours`, texte: 'La copie automatique de la nuit ne passe plus.' });
+    if (!App.prev) return res;
     const ajd = isoDate(aujourdhui()), an = new Date().getFullYear();
     const jours = App.prev.jours.filter((j) => j.date >= ajd).slice(0, 3);
     const plan = App.etat.plans[an] || { objets: [] };
@@ -95,7 +148,6 @@
       return occ && occ.debut <= aujourdhui() && occ.fin >= aujourdhui();
     });
     const PROTEGE = { serre: 3, tunnel: 2, chassis: 1 };
-    const res = [];
     const gel = jours.filter((j) => j.tmin <= 1);
     if (gel.length) {
       const j = gel.reduce((a, b) => (b.tmin < a.tmin ? b : a));
@@ -203,5 +255,5 @@
     return [h('span', { class: 'mdp' }, input, oeil), input];
   }
 
-  window.Jardin = { JOURNAL, UNITES, nombre, typeJournal, noter, taches, tacheFaite, quand, statutSemis, grainesParPlante, alertes, achats, cocherAchat, joursMeteo, ciel, frise, champMdp };
+  window.Jardin = { JOURNAL, UNITES, nombre, typeJournal, noter, taches, tacheFaite, emplacement, choixLieu, nomLieuNote, comparaisons, quand, statutSemis, grainesParPlante, alertes, achats, cocherAchat, joursMeteo, ciel, frise, champMdp };
 })();

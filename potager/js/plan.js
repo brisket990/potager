@@ -845,7 +845,7 @@
     ed.sel = null; enregistrer(); rendrePanneau(); dessiner();
   }
   function dupliquer(o) {
-    const c = { ...o, id: uid(), x: arrondi(o.x + 0.2), y: arrondi(o.y + 0.2), verrou: false };
+    const c = { ...o, id: uid(), x: arrondi(o.x + 0.2), y: arrondi(o.y + 0.2), verrou: false, code: undefined }; // une copie a sa propre étiquette
     objets().push(c); ed.sel = c.id; enregistrer(); rendrePanneau(); dessiner();
   }
   function deplacerOrdre(o, versAvant) {
@@ -908,6 +908,11 @@
       h('h3', {}, NOM_TYPE[o.t]),
       h('label', { class: 'champ' }, 'Nom',
         h('input', { type: 'text', value: o.nom || '', placeholder: 'ex. Bac 1', onchange: (e) => { o.nom = e.target.value.trim(); enregistrer(); dessiner(); } })),
+      App.LIEUX[o.t] ? [
+        h('div', { class: 'boutons-objet' },
+          h('a', { class: 'bouton petit', href: '#bac=' + (o.code || o.id) }, [Icone('info', 16), ' Voir sa page']),
+          h('a', { class: 'bouton petit', href: '#etiquettes=' + (o.code || o.id) }, [Icone('imprimer', 16), ' Étiquette'])),
+        Lieux.blocIdees(o, App.etat.annee, () => { dessiner(); rendrePanneau(); })] : null,
       h('div', { class: 'deux-colonnes' }, champDim(o, 'w', 'Largeur'), ROND.has(o.t) ? null : champDim(o, 'h', 'Profondeur')),
       champRotation(o),
       abri ? h('p', { class: 'note' }, `Les cultures placées dedans gagnent environ ${abri} semaines au printemps comme à l'automne : leurs dates sont avancées et prolongées d'autant.`) : null,
@@ -949,7 +954,7 @@
     const objs = objets();
     const abri = App.abriDe(o, objs);
     const decal = abri ? Calendrier.ABRIS[abri.t] : 0;
-    const segs = Calendrier.fenetres(p, App.ctx, App.etat.annee, decal);
+    const segs = App.fenetresDe(o, objets(), App.etat.annee);
     const voisins = App.voisins(o, objs);
     const rotation = App.rotation(o);
     const graines = App.grainesDe(p.id);
@@ -979,7 +984,8 @@
           `${Calendrier.libelle(s.type, p)} : ${fmtDate(s.debut)} → ${fmtDate(s.fin)}${s.fin.getFullYear() > App.etat.annee ? ' (' + s.fin.getFullYear() + ')' : ''}`))),
       p.per ? null : h('label', { class: 'champ' }, 'Mise en place (si différente)',
         h('input', { type: 'date', value: o.debut || '', onchange: (e) => { o.debut = e.target.value || undefined; enregistrer(); rendrePanneau(); dessiner(); } })),
-      occ && !occ.vivace ? h('p', { class: 'note' }, `Occupe la place du ${fmtDate(occ.debut)} au ${fmtDate(occ.fin)}${occ.fin.getFullYear() !== occ.debut.getFullYear() ? ' ' + occ.fin.getFullYear() : ''} ; ensuite, elle est libre pour une autre culture (succession).`) : null,
+      App.texteAppris(p) ? h('p', { class: 'note' }, App.texteAppris(p)) : null,
+      occ && !occ.vivace ? h('p', { class: 'note' }, `Occupe la place du ${fmtDate(occ.debut)} au ${fmtDate(occ.fin)}${occ.fin.getFullYear() !== occ.debut.getFullYear() ? ' ' + occ.fin.getFullYear() : ''} ; ensuite, elle est libre : clique sur le bac pour voir quoi y mettre.`) : null,
       o.raison ? h('div', { class: 'raison-auto' }, h('strong', {}, [Icone('baguette', 16), ' Placé ici car : ']), o.raison) : null,
 
       rotation.length ? h('div', { class: 'alerte' }, h('strong', {}, [Icone('alerte', 16), ' Rotation : ']),
@@ -1024,6 +1030,9 @@
         App.soleil ? h('p', { class: 'note' }, `Calculé le ${U.fmtDateLongue(new Date(App.soleil.calcule))} avec ${App.soleil.nbObstacles || 0} obstacle${App.soleil.nbObstacles > 1 ? 's' : ''} dessiné${App.soleil.nbObstacles > 1 ? 's' : ''}.`) : null,
         h('p', { class: 'note' }, "L'ombre vient uniquement de ce que tu dessines dans la section Ombre (bâtiments, murs, clôtures, haies, arbres), avec leur hauteur. Pense aussi aux bâtiments et grands arbres des voisins : tu peux les dessiner hors de ta parcelle."),
         h('button', { class: 'bouton petit primaire', onclick: () => Auto.ouvrir() }, [Icone('baguette', 16), ' Arrangement automatique'])),
+      objets().some((o) => App.LIEUX[o.t]) ? h('div', { class: 'bloc-terrain' }, h('h4', {}, 'Bacs et abris'),
+        h('p', { class: 'note' }, 'Clique sur un bac, un pot ou un abri pour savoir quoi y planter.'),
+        h('a', { class: 'bouton petit', href: '#etiquettes' }, [Icone('imprimer', 16), ' Étiquettes à scanner'])) : null,
       Object.keys(parFamille).length ? h('div', {}, h('h4', {}, 'Familles (rotation)'),
         h('ul', { class: 'legende' }, Object.entries(parFamille).map(([f, n]) =>
           h('li', {}, h('span', { class: 'pastille', style: { background: FAMILLES[f].c } }), `${FAMILLES[f].n} : ${n}`)))) : null,

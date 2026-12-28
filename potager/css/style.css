@@ -480,12 +480,38 @@ input.cellule.num:not([type=checkbox]) { width: 5.6em; min-width: 5.6em; }
   .aide-plan { font-size: 0.84rem; }
 }
 
+/* ---------- Emplacements : idées de plantation, étiquettes ---------- */
+.idees { margin: 14px 0; }
+.idees .segmente { margin: 8px 0 4px; }
+.segmente.petit button { min-height: 34px; padding: 0 10px; font-size: 0.88rem; text-align: left; }
+.liste-idees { list-style: none; padding: 0; margin: 6px 0; }
+.liste-idees li { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; gap: 4px 10px; align-items: center; padding: 10px 0; font-size: 0.94rem; line-height: 1.4; }
+.liste-idees li > .sous { grid-column: 1 / -1; }
+.liste-idees li + li { border-top: 1px solid var(--bord); }
+.prevu-reel { margin-top: 20px; }
+.choix-etiquettes { display: flex; flex-wrap: wrap; gap: 8px 22px; margin: 16px 0 4px; }
+.choix-etiquettes input { width: 20px; height: 20px; }
+.etiquettes { display: flex; flex-wrap: wrap; gap: 4mm; margin-top: 20px; }
+/* Toujours noir sur blanc, même en thème sombre : c'est du papier. */
+.etiquette-bac { display: flex; align-items: center; gap: 4mm; width: 90mm; height: 50mm; max-width: 100%; padding: 3mm; overflow: hidden; border: 1px dashed #8b998f; border-radius: 2mm; background: #fff; color: #15231a; break-inside: avoid; }
+.etiquette-bac .qr { flex: none; width: 42mm; height: 42mm; }
+.etiquette-bac > div { min-width: 0; }
+.etiquette-bac strong { display: block; font-family: var(--police-titre); font-size: 17pt; line-height: 1.1; overflow-wrap: anywhere; }
+.etiquette-bac span { font-size: 9pt; }
+.petites .etiquette-bac { width: 60mm; height: 30mm; gap: 2mm; padding: 1.5mm; }
+.petites .etiquette-bac .qr { width: 27mm; height: 27mm; }
+.petites .etiquette-bac strong { font-size: 12pt; }
+.petites .etiquette-bac span { font-size: 7pt; }
+
 /* ---------- Impression ---------- */
 @media print {
   :root { color-scheme: light; }
   .coque { display: block; }
   .colonne, .barre-bas, .palette, .panneau, .barre-plan, .aide-plan, .boutons, .bouton, .filtres { display: none !important; }
   .seulement-impression { display: block; }
+  .sans-impression, .vue-etiquettes .page-tete { display: none !important; }
+  .etiquettes { margin: 0; }
+  .etiquette-bac { print-color-adjust: exact; }
   body, .zone-plan { background: #fff; }
   .contenu { padding: 0; }
   .plan { height: auto; }

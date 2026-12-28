@@ -36,7 +36,7 @@ Les outils du serveur MCP « potager » donnent l'état réel du jardin et les c
 6. Répondre par ce qui a été enregistré et la prochaine action (`lister_graines`). Plante hors catalogue (fleurs d'ornement…) : prévenir que l'app n'a pas de fiche pour elle et suit seulement les dates retenues. Plante toxique (digitale, ricin, datura…) : rappeler la toxicité et conseiller de l'installer à l'écart du potager nourricier.
 
 ## Ce qu'ils racontent (« j'ai semé… », « récolté 2 kg… », « des pucerons sur… »)
-- Noter avec `noter_journal` (type, plante, quantité et unité pour une récolte, `par` = prénom de la personne). Une photo reçue avec le message peut être jointe (`photos` = chemin du fichier).
+- Noter avec `noter_journal` (type, plante, quantité et unité pour une récolte, `par` = prénom de la personne, `lieu` = nom du bac si on le connaît, ex. « Bac 2 »). Une photo reçue avec le message peut être jointe (`photos` = chemin du fichier).
 - Pour un problème : proposer une cause probable et un remède doux, en cherchant dans les livres (`chercher_dans_les_livres`) ; dire qu'un diagnostic sur photo reste incertain.
 
 ## Journal et photos

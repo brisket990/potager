@@ -33,8 +33,8 @@
     const { p, s } = t, faite = Jardin.tacheFaite(t), conseil = faite ? null : conseilsMeteo(p, s.type, m);
     const libelle = Calendrier.libelle(s.type, p), verbe = s.type === 'rec' ? (p.cat === 'fleur' ? 'À cueillir' : 'À récolter') : libelle;
     const valider = () => {
-      if (s.type === 'rec') Vues.noter({ type: 'recolte', pid: p.id });
-      else Jardin.noter({ type: Jardin.typeJournal(s.type, p), pid: p.id, note: libelle }, `${libelle} de ${p.n.toLowerCase()} noté au journal.`);
+      if (s.type === 'rec') Vues.noter({ type: 'recolte', pid: p.id, lieu: t.lieu });
+      else Jardin.noter({ type: Jardin.typeJournal(s.type, p), pid: p.id, note: libelle, lieu: t.lieu }, `${libelle} de ${p.n.toLowerCase()} noté au journal.`);
     };
     return h('li', { class: 'tache' + (faite ? ' faite' : '') },
       h('span', { class: 'vignette v-' + s.type }, App.icone(p)),
@@ -44,6 +44,8 @@
         conseil ? h('div', { class: 'conseil-meteo' }, Icone('thermometre', 15), conseil) : null),
       h('button', { class: 'bouton petit' + (faite ? ' discret' : ''), onclick: valider }, faite && s.type !== 'rec' ? 'Noter encore' : s.type === 'rec' ? 'Peser' : "C'est fait"));
   }
+
+  Vues.ligneTache = (t) => ligneTache(t, meteoProche());
 
   function barreAnnee(segs, annee, p, avecMois = false) {
     const total = (new Date(annee, 11, 31) - new Date(annee, 0, 1)) / U.JOUR + 1;
@@ -386,6 +388,7 @@
       h('ul', { class: 'liste-dates' }, Calendrier.fenetres(p, App.ctx, annee, 0).map((s) => h('li', {},
         h('span', { class: 'pastille', style: { background: Calendrier.couleur(s.type, p) } }),
         `${Calendrier.libelle(s.type, p)} : ${fmtDate(s.debut)}${s.debut.getFullYear() !== annee ? ' ' + s.debut.getFullYear() : ''} → ${fmtDate(s.fin)}${s.fin.getFullYear() !== s.debut.getFullYear() || s.debut.getFullYear() !== annee ? ' ' + s.fin.getFullYear() : ''}`))),
+      App.texteAppris(p, annee) ? h('p', { class: 'note' }, App.texteAppris(p, annee)) : null,
       js ? h('p', { class: 'note' }, `Chez toi, le sol atteint ${p.sol} °C (seuil pour semer en place) ${periode(U.dateDuJour(annee, js))} en moyenne.`) : null,
       p.sd && !p.per && Calendrier.jourSol(App.ctx, p.sol) == null ? h('p', { class: 'alerte' }, `Le sol n'atteint jamais ${p.sol} °C en moyenne chez toi : sème à l'abri ou sous serre.`) : null,
       h('h3', {}, 'Culture'),
@@ -456,14 +459,28 @@
           h('select', { 'aria-label': 'Plante', onchange: (e) => { jo.pid = e.target.value; App.rendre(); } }, h('option', { value: '' }, 'Toutes plantes'),
             [...new Set(App.etat.journal.map((e) => e.pid).filter(Boolean))].map((id) => h('option', { value: id, selected: jo.pid === id }, PP()[id].n)))),
         entrees.length ? h('ul', { class: 'entrees' }, entrees.map(entreeJournal)) : vide('journal', 'Rien de noté ici pour le moment.')),
-      bilan(jo.annee)));
+      h('div', {}, bilan(jo.annee), prevuReel(jo.annee))));
   };
 
-  // Fenêtre « Noter au journal » : depuis le journal, ou une tâche de l'accueil (type et plante déjà choisis).
-  Vues.noter = function ({ type = 'observation', pid = '' } = {}) {
+  // Dates calculées et dates vécues : ce que le journal apprend pour les saisons suivantes.
+  function prevuReel(annee) {
+    const l = Jardin.comparaisons(annee), actif = App.etat.adapter !== false, date = (d) => fmtDate(d) + (d.getFullYear() !== annee ? ' ' + d.getFullYear() : '');
+    const ecart = (n) => (!n ? h('span', { class: 'etiquette' }, 'comme prévu') : h('span', { class: 'etiquette' + (Math.abs(n) >= 10 ? ' poids' : '') }, `${Math.abs(n)} j plus ${n > 0 ? 'tard' : 'tôt'}`));
+    return h('section', { class: 'carte prevu-reel' }, h('h2', {}, 'Prévu et réel'),
+      l.length ? h('ul', { class: 'taches' }, l.map((c) => h('li', { class: 'tache' }, h('span', { class: 'vignette' }, App.icone(c.p)),
+        h('div', { class: 'tache-texte' }, h('div', {}, h('strong', {}, c.p.n), ' ', ecart(c.ecart)),
+          h('div', { class: 'sous' }, c.pose ? `mis en terre ou semé le ${date(c.pose)}, ` : '', `première récolte le ${date(c.recolte)} (prévue entre le ${date(c.prevu[0])} et le ${date(c.prevu[1])})`)))))
+        : h('p', { class: 'note' }, "Note le semis ou la plantation, puis la première récolte de chaque culture : l'app comparera avec ses prévisions."),
+      h('p', { class: 'note' }, actif ? "L'année d'après, les dates de ces plantes se décalent d'une partie de l'écart : la moitié après une saison notée, davantage quand plusieurs saisons vont dans le même sens. La protection contre le gel ne change pas."
+        : "L'adaptation des dates est désactivée dans les Réglages."));
+  }
+
+  // Fenêtre « Noter au journal » : depuis le journal, une tâche de l'accueil ou la page d'un bac (type, plante et lieu déjà choisis).
+  Vues.noter = function ({ type = 'observation', pid = '', lieu = '' } = {}) {
     const fDate = h('input', { type: 'date', value: isoDate(aujourdhui()), required: true });
     const fType = h('select', { onchange: () => { zoneQte.hidden = fType.value !== 'recolte'; } }, Object.entries(TYPES_JOURNAL).map(([k, n]) => h('option', { value: k, selected: k === type }, n)));
     const fPlante = h('select', {}, h('option', { value: '' }, 'Aucune en particulier'), [...PLANTES].sort((a, b) => a.n.localeCompare(b.n)).map((p) => h('option', { value: p.id, selected: p.id === pid }, p.n)));
+    const fLieu = Jardin.choixLieu(lieu);
     const fQte = h('input', { type: 'number', inputmode: 'decimal', min: 0, step: 0.01, placeholder: '0', 'aria-label': 'Quantité récoltée' });
     const fUnite = h('select', { 'aria-label': 'Unité' }, Jardin.UNITES.map((u) => h('option', {}, u)));
     const zoneQte = h('div', { class: 'champ', hidden: type !== 'recolte' }, 'Quantité', h('div', { class: 'ligne-champ' }, fQte, fUnite));
@@ -476,7 +493,7 @@
       try {
         const photos = [];
         for (const f of fPhotos.files) { const id = uid(); await U.photos.ecrire(id, await U.reduirePhoto(f)); photos.push(id); }
-        const e = { date: fDate.value, type: fType.value, pid: fPlante.value || null, note: fNote.value.trim(), photos };
+        const e = { date: fDate.value, type: fType.value, pid: fPlante.value || null, note: fNote.value.trim(), photos, lieu: fLieu && fLieu.value };
         if (e.type === 'recolte' && fQte.value) { e.qte = +fQte.value; e.unite = fUnite.value; }
         jo.annee = +fDate.value.slice(0, 4);
         fermer();
@@ -488,14 +505,15 @@
     };
     const fermer = App.modal('Noter au journal', h('form', { class: 'formulaire', onsubmit: enregistrer },
       h('div', { class: 'deux-colonnes' }, h('label', { class: 'champ' }, 'Quoi', fType), h('label', { class: 'champ' }, 'Date', fDate)),
-      h('label', { class: 'champ' }, 'Plante', fPlante), zoneQte,
+      h('label', { class: 'champ' }, 'Plante', fPlante), fLieu ? h('label', { class: 'champ' }, 'Où', fLieu) : null, zoneQte,
       h('label', { class: 'champ' }, 'Note', fNote), h('label', { class: 'champ' }, 'Photos', fPhotos),
       h('button', { class: 'bouton primaire plein', type: 'submit' }, 'Enregistrer')));
     (type === 'recolte' ? fQte : fNote).focus();
   };
 
+  Vues.entreeJournal = entreeJournal;
   function entreeJournal(e) {
-    const p = e.pid && PP()[e.pid];
+    const p = e.pid && PP()[e.pid], lieu = Jardin.nomLieuNote(e);
     const vignettes = h('div', { class: 'vignettes' });
     for (const id of e.photos || []) {
       const img = h('img', { alt: 'Photo du jardin', loading: 'lazy', onclick: () => App.modal(fmtDateLongue(lireIso(e.date)), h('img', { src: img.src, class: 'photo-grande', alt: 'Photo du jardin' }), true) });
@@ -508,7 +526,7 @@
       h('span', { class: 'vignette', 'aria-hidden': 'true' }, h('span', { class: 'ic' }, p ? p.ic || ic : ic)),
       h('div', { class: 'entree-corps' },
         h('div', { class: 'entree-tete' }, h('strong', {}, nom, p ? ` : ${p.n}` : ''), e.qte ? h('span', { class: 'etiquette poids' }, `${nombre(e.qte, 2)} ${e.unite}`) : null),
-        h('div', { class: 'sous' }, fmtDate(lireIso(e.date)), e.par ? `, par ${e.par}` : ''),
+        h('div', { class: 'sous' }, fmtDate(lireIso(e.date)), e.par ? `, par ${e.par}` : '', lieu ? [', ', h('a', { href: '#bac=' + e.lieu }, lieu)] : null),
         e.note ? h('p', {}, e.note) : null,
         (e.photos || []).length ? vignettes : null),
       h('button', { class: 'bouton-icone', 'aria-label': 'Supprimer', title: 'Supprimer', onclick: async () => {
@@ -555,16 +573,20 @@
           h('p', { class: 'note' }, "Les dates de gelée varient d'une année à l'autre. Choisis le niveau de risque accepté pour la dernière gelée de printemps (et la première d'automne)."),
           [[0.5, '50 % : date moyenne (une année sur deux, il gèlera encore après)'], [0.8, '80 % : conseillé'], [0.9, '90 % : très prudent']].map(([v, n]) =>
             h('label', { class: 'radio' }, h('input', { type: 'radio', name: 'risque', checked: App.etat.risque === v, onchange: () => { App.etat.risque = v; App.majContexte(); App.sauver(); App.rendre(); } }), ' ', n)),
+          h('h2', { class: 'suite' }, 'Dates adaptées à ton jardin'),
+          h('label', { class: 'radio' }, h('input', { type: 'checkbox', checked: App.etat.adapter !== false, onchange: (e) => { App.etat.adapter = e.target.checked; App.majAppris(); App.sauver(); App.rendre(); } }),
+            " Tenir compte du journal des saisons passées pour les récoltes et les mises en place"),
           !App.climat.defaut ? h('p', { class: 'note' }, `Sur ${App.climat.dgAnnees.length} ans : dernière gelée la plus précoce ${fmtDate(U.dateDuJour(2001, Math.max(1, Math.min(...App.climat.dgAnnees))))}, la plus tardive ${fmtDate(U.dateDuJour(2001, Math.max(...App.climat.dgAnnees)))}.`) : null)),
       h('div', { class: 'deux-blocs' },
         h('section', { class: 'carte' }, h('h2', {}, 'Sauvegarde'),
           h('p', { class: 'note' }, Synchro.connecte()
             ? `Ton potager est enregistré sur le serveur et dans ce navigateur. Une sauvegarde de temps en temps reste une bonne précaution.`
             : "Tes données restent dans ce navigateur, sur cet ordinateur. Exporte-les régulièrement pour ne rien perdre, ou pour les transférer sur un autre appareil."),
+          copiesAuto(),
           h('div', { class: 'boutons' },
             h('button', { class: 'bouton primaire', onclick: () => exporter(true) }, [Icone('telecharger', 18), 'Tout exporter (avec photos)']),
             h('button', { class: 'bouton', onclick: () => exporter(false) }, [Icone('telecharger', 18), 'Exporter sans photos']),
-            h('label', { class: 'bouton' }, Icone('importer', 18), 'Importer une sauvegarde', h('input', { type: 'file', accept: '.json,application/json', hidden: true, onchange: importer }))),
+            h('label', { class: 'bouton' }, Icone('importer', 18), 'Importer une sauvegarde', h('input', { type: 'file', accept: '.json,application/json,image/*', multiple: true, hidden: true, onchange: importer }))),
           h('hr'),
           h('button', { class: 'bouton danger petit', onclick: () => {
             if (!confirm(Synchro.connecte()
@@ -591,6 +613,17 @@
 
   Vues.compte = () => Synchro.vue();
 
+  // Copies faites chaque nuit par un ordinateur (agent/potager-mcp.mjs sauvegarde), qui notent leur passage dans le potager.
+  function copiesAuto() {
+    const l = Object.entries(App.etat.sauvegardes || {}).sort((a, b) => b[1].date.localeCompare(a[1].date));
+    return l.map(([nom, s]) => {
+      const d = new Date(s.date), jours = Math.floor((Date.now() - d) / U.JOUR);
+      return h('div', { class: 'bandeau ' + (jours > 3 ? 'ambre' : 'info') }, Icone(jours > 3 ? 'alerte' : 'ok', 20), h('div', {},
+        h('strong', {}, jours > 3 ? `Pas de copie automatique depuis ${jours} jours` : 'Copie automatique en service'),
+        h('p', {}, `Sur « ${nom} », le ${fmtDateLongue(d)} à ${d.toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' })}, avec ${s.photos} photo${s.photos > 1 ? 's' : ''}.`)));
+    });
+  }
+
   async function exporter(avecPhotos) {
     const donnees = { app: 'mon-potager', version: 1, exporte: new Date().toISOString(), etat: App.etat };
     if (avecPhotos) {
@@ -606,8 +639,10 @@
   }
 
   async function importer(e) {
-    const f = e.target.files[0];
+    // Un fichier exporté, ou une copie automatique avec ses photos (nommées d'après leur clé) choisies en même temps.
+    const fichiers = [...e.target.files], f = fichiers.find((x) => /\.json$/i.test(x.name)) || fichiers[0];
     if (!f) return;
+    e.target.value = '';
     try {
       const d = JSON.parse(await f.text());
       if (d.app !== 'mon-potager' || !d.etat) throw new Error("ce fichier n'est pas une sauvegarde de Mon potager");
@@ -615,6 +650,8 @@
         ? `Remplacer les données actuelles par celles de la sauvegarde ? Le potager partagé « ${Synchro.nomJardin()} » sera aussi remplacé pour tous ses membres.`
         : 'Remplacer les données actuelles par celles de la sauvegarde ?')) return;
       for (const [k, u] of Object.entries(d.photos || {})) await U.photos.ecrire(k, await U.dataUrlVersBlob(u));
+      const cles = new Set((d.etat.journal || []).flatMap((x) => x.photos || []));
+      for (const x of fichiers) { const k = x.name.replace(/\.\w+$/, ''); if (x !== f && cles.has(k)) await U.photos.ecrire(k, new Blob([await x.arrayBuffer()], { type: x.type || 'image/jpeg' })); }
       App.etat = d.etat;
       App.sauver();
       await App.chargerMeteo();

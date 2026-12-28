@@ -28,28 +28,9 @@
       const contientBac = contenants.some((b) => G.dedans(G.centre(b), o));
       if (!contientBac) zones.push(o);
     }
-    return zones.map((o) => {
-      const m = o.t === 'bac' ? 0.05 : 0.02;
-      return {
-        obj: o, rond: o.t === 'pot', axe: o.w >= o.h ? 'x' : 'y', m,
-        L: Math.max(o.w, o.h) - 2 * m, W: Math.min(o.w, o.h) - 2 * m,
-        decal: Calendrier.ABRIS[o.t] || App.decalage(o, objets),
-        nom: o.nom || (o.t === 'pot' ? 'pot' : o.t === 'bac' ? 'bac' : o.t),
-      };
-    });
+    return zones.map((o) => Lieux.zone(o, objets));
   }
-
-  // Rectangle d'un bloc placé à la position s (le long de la zone), dans le repère de la zone, pivoté comme elle.
-  function rectDe(z, s, len) {
-    const o = z.obj;
-    if (z.rond) return { x: o.x, y: o.y, w: o.w, h: o.h };
-    const r2 = (v) => Math.round(v * 100) / 100;
-    const [lx, ly, w, h] = z.axe === 'x' ? [z.m + s, z.m, len, z.W] : [z.m, z.m + s, z.W, len];
-    const [cx, cy] = G.versMonde(o, lx + w / 2, ly + h / 2);
-    const r = { x: r2(cx - w / 2), y: r2(cy - h / 2), w: r2(w), h: r2(h) };
-    if (o.rot) r.rot = o.rot;
-    return r;
-  }
+  const rectDe = Lieux.rectDe;
   const chevauche = (a, b) => G.chevauche(a, b);
   const distance = (a, b) => G.distance(a, b);
   const tempsCommun = (a, b) => a.debut.getTime() < b.fin.getTime() + ECART_TEMPS && b.debut.getTime() < a.fin.getTime() + ECART_TEMPS;

@@ -9,7 +9,7 @@
   const S = (t, a, ...e) => h('svg:' + t, a, ...e);
 
   const ONGLETS = [['aujourdhui', "Aujourd'hui", 'aujourdhui'], ['plan', 'Plan', 'plan'], ['graines', 'Graines', 'graines'], ['journal', 'Journal', 'journal'], ['plus', 'Plus', 'menu']];
-  const ECRANS = new Set(['aujourdhui', 'plan', 'graines', 'journal', 'plus', 'achats', 'plantes', 'compte']);
+  const ECRANS = new Set(['aujourdhui', 'plan', 'graines', 'journal', 'plus', 'achats', 'plantes', 'compte', 'bac']);
   const NOMS_STRUCTURES = { bac: 'Bac', pot: 'Pot', allee: 'Allée', serre: 'Serre', tunnel: 'Tunnel', chassis: 'Châssis', treillis: 'Treillis', compost: 'Compost', eau: "Récupérateur d'eau", arbre: 'Arbre', haie: 'Haie', mur: 'Mur', cloture: 'Clôture', batiment: 'Bâtiment' };
 
   // État de l'appli sur cet appareil (non partagé).
@@ -66,9 +66,10 @@
   }
 
   // Formulaire : récolte (avec quantité), semis, observation… avec photo prise sur place.
-  function formulaireJournal({ type = 'recolte', pid = '' } = {}) {
+  function formulaireJournal({ type = 'recolte', pid = '', lieu = '' } = {}) {
     feuille((fermer) => {
       let t = type;
+      const fLieu = Jardin.choixLieu(lieu);
       const fPlante = h('select', {}, h('option', { value: '' }, 'Aucune en particulier'), ...groupesPlantes(pid));
       const fQte = h('input', { type: 'number', inputmode: 'decimal', min: 0, step: 0.01, placeholder: '0' });
       let unite = 'kg';
@@ -93,7 +94,7 @@
         ev.preventDefault();
         const ids = [];
         for (const b of photos) { const id = uid(); await U.photos.ecrire(id, b); ids.push(id); }
-        const e = { type: t, pid: fPlante.value || null, note: fNote.value.trim(), photos: ids };
+        const e = { type: t, pid: fPlante.value || null, note: fNote.value.trim(), photos: ids, lieu: fLieu && fLieu.value };
         if (t === 'recolte' && fQte.value) { e.qte = +fQte.value; e.unite = unite; }
         fermer();
         ajouterAuJournal(e, t === 'recolte' && e.qte ? `Récolte notée : ${nombre(e.qte, 2)} ${unite}.` : 'Noté au journal.');
@@ -102,6 +103,7 @@
         teteFeuille(vignette(I('journal'), 'verte'), 'Noter au journal', fmtDateLongue(aujourdhui()), fermer),
         h('div', { class: 'champ' }, h('span', {}, 'Quoi ?'), types),
         h('label', { class: 'champ' }, h('span', {}, 'Plante'), fPlante),
+        fLieu ? h('label', { class: 'champ' }, h('span', {}, 'Où'), fLieu) : null,
         zoneQte,
         h('label', { class: 'champ' }, h('span', {}, 'Note'), fNote),
         h('div', { class: 'champ' }, h('button', { type: 'button', class: 'bouton secondaire', onclick: () => fPhoto.click() }, I('photo', 20), 'Prendre une photo'), fPhoto, apercu),
@@ -168,8 +170,8 @@
     const classe = { rec: 'ambre', pl: 'bleue' }[t.s.type] || 'verte';
     const verbe = t.s.type === 'rec' ? (t.p.cat === 'fleur' ? 'Fleurs à cueillir' : 'Récolter') : libelle(t.s.type, t.p);
     const valider = () => {
-      if (t.s.type === 'rec') formulaireJournal({ type: 'recolte', pid: t.p.id });
-      else ajouterAuJournal({ type: typeJournal(t.s.type, t.p), pid: t.p.id, note: `${libelle(t.s.type, t.p)} (depuis l'appli)` }, `${libelle(t.s.type, t.p)} de ${t.p.n.toLowerCase()} noté au journal.`);
+      if (t.s.type === 'rec') formulaireJournal({ type: 'recolte', pid: t.p.id, lieu: t.lieu });
+      else ajouterAuJournal({ type: typeJournal(t.s.type, t.p), pid: t.p.id, lieu: t.lieu, note: `${libelle(t.s.type, t.p)} (depuis l'appli)` }, `${libelle(t.s.type, t.p)} de ${t.p.n.toLowerCase()} noté au journal.`);
     };
     return h('li', { class: 'ligne tache' + (faite ? ' faite' : '') },
       vignette(t.p.ic || '🌱', classe),
@@ -330,12 +332,13 @@
 
   function ouvrirObjet(o) {
     if (!o) return;
+    if (App.LIEUX[o.t]) { App.aller('bac=' + (o.code || o.id)); return; }
     if (o.t !== 'plante') { App.toast(`${o.nom || NOMS_STRUCTURES[o.t] || o.t}${o.w && o.h ? ` · ${nombre(o.w, 2)} × ${nombre(o.h, 2)} m` : ''}`); return; }
     const p = PP()[o.pid], objets = (App.etat.plans[A.plan.annee] || { objets: [] }).objets;
     const graine = o.graineId && App.etat.graines.find((g) => g.id === o.graineId);
     const abri = App.abriDe(o, objets), decal = App.decalage(o, objets);
     const occ = App.occupation(o, objets, A.plan.annee);
-    const segs = Calendrier.fenetres(p, App.ctx, A.plan.annee, decal);
+    const segs = App.fenetresDe(o, objets, A.plan.annee);
     const contenant = objets.find((c) => c !== o && ['bac', 'pot', 'serre', 'tunnel', 'chassis'].includes(c.t) && G.dedans(G.centre(o), c));
     feuille((fermer) => [
       teteFeuille(vignette(p.ic || '🌱', 'verte'), p.n, [graine && graine.variete, contenant && (contenant.nom || NOMS_STRUCTURES[contenant.t])].filter(Boolean).join(' · ') || null, fermer),
@@ -348,11 +351,36 @@
         o.debut ? fait('Planté le', fmtDate(lireIso(o.debut))) : null),
       h('h3', { class: 'titre-section', style: { marginTop: '20px' } }, `Calendrier ${A.plan.annee}`),
       listePeriodes(segs, p),
+      App.texteAppris(p, A.plan.annee) ? h('p', { class: 'note', style: { marginTop: '10px' } }, App.texteAppris(p, A.plan.annee)) : null,
       o.notes ? h('div', { class: 'conseil' }, o.notes) : p.c ? h('div', { class: 'conseil' }, p.c) : null,
       h('div', { class: 'actions-feuille' },
         h('button', { class: 'bouton secondaire', onclick: () => { fermer(); fichePlante(p.id); } }, 'Fiche de culture'),
-        h('button', { class: 'bouton', onclick: () => { fermer(); formulaireJournal({ type: 'recolte', pid: p.id }); } }, I('panier', 20), 'Récolte')),
+        h('button', { class: 'bouton', onclick: () => { fermer(); formulaireJournal({ type: 'recolte', pid: p.id, lieu: contenant && (contenant.code || contenant.id) }); } }, I('panier', 20), 'Récolte')),
     ]);
+  }
+
+  // ---------- Écran : un bac, un pot ou un abri (touché sur le plan, ou étiquette scannée) ----------
+  function ecranBac() {
+    const l = App.lieuParCode(App.precision);
+    if (!l) return { titre: 'Étiquette', retour: 'plan', corps: h('div', { class: 'carte' }, h('div', { class: 'vide' }, "Cet emplacement n'est plus dans le plan. Réimprime son étiquette depuis le site si tu l'as recréé.")) };
+    const e = Jardin.emplacement(l), ref = l.obj.code || l.obj.id, aFaire = taches(l);
+    const dateAn = (d) => fmtDate(d) + (Math.abs(d - aujourdhui()) > 300 * U.JOUR ? ' ' + d.getFullYear() : ''); // l'année seulement si on peut s'y tromper
+    const culture = (x, ici) => h('li', { class: 'ligne' }, vignette(x.p.ic || '🌱', ici ? 'verte' : ''),
+      h('div', { class: 'ligne-texte' }, h('div', { class: 'ligne-titre' }, x.p.n),
+        h('div', { class: 'ligne-sous' }, `${x.plants} plant${x.plants > 1 ? 's' : ''}, ${x.occ.vivace ? 'vivace' : ici ? `jusqu'au ${dateAn(x.occ.fin)}` : `à partir du ${dateAn(x.occ.debut)}`}`)),
+      ici ? h('button', { class: 'bouton-rond', 'aria-label': `Noter une récolte : ${x.p.n}`, onclick: () => formulaireJournal({ type: 'recolte', pid: x.p.id, lieu: ref }) }, I('panier', 20)) : null);
+    const section = (titre, corps) => h('section', { class: 'section' }, h('h2', { class: 'titre-section' }, titre), corps);
+    const vide = (t) => h('div', { class: 'carte' }, h('div', { class: 'vide' }, t));
+    const liste = (l2) => h('div', { class: 'carte' }, h('ul', { class: 'liste' }, l2));
+    return {
+      titre: l.nom, sous: `${NOMS_STRUCTURES[l.obj.t]}, ${nombre(l.obj.w, 2)} × ${nombre(l.obj.h, 2)} m`, retour: 'plan',
+      corps: h('div', { class: 'deux-colonnes' },
+        h('div', {}, section('En ce moment', e.ici.length ? liste(e.ici.map((x) => culture(x, true))) : vide('Rien en place en ce moment.')),
+          e.ensuite.length ? section('Ensuite', liste(e.ensuite.slice(0, 6).map((x) => culture(x, false)))) : null),
+        h('div', {}, section('À faire ici', aFaire.length ? liste(aFaire.map(ligneTache)) : vide('Rien à faire ici dans les deux prochaines semaines.')),
+          section('Noté ici', e.journal.length ? h('div', { class: 'carte' }, e.journal.slice(0, 12).map(entreeJournal)) : vide('Rien pour le moment.'))),
+        h('button', { class: 'fab', onclick: () => formulaireJournal({ type: 'observation', pid: e.ici.length === 1 ? e.ici[0].p.id : '', lieu: ref }) }, I('plus', 22), 'Noter ici')),
+    };
   }
 
   // ---------- Écran : Graines ----------
@@ -440,7 +468,7 @@
     return h('div', { class: 'entree' },
       h('div', { class: 'entree-tete' }, vignette(p ? p.ic || ic : ic, e.type === 'recolte' ? 'ambre' : e.type === 'probleme' ? 'rouge' : 'verte'),
         h('div', { class: 'ligne-texte' }, h('div', { class: 'ligne-titre' }, `${nom}${p ? ' · ' + p.n : ''}${e.qte ? ` · ${nombre(e.qte, 2)} ${e.unite || ''}` : ''}`),
-          h('div', { class: 'ligne-sous' }, [fmtDate(lireIso(e.date)), e.par ? `par ${e.par}` : null].filter(Boolean).join(' · ')))),
+          h('div', { class: 'ligne-sous' }, [fmtDate(lireIso(e.date)), Jardin.nomLieuNote(e), e.par ? `par ${e.par}` : null].filter(Boolean).join(' · ')))),
       e.note ? h('p', { class: 'entree-note' }, e.note) : null,
       (e.photos || []).length ? photos : null);
   }
@@ -635,8 +663,8 @@
     const racine = document.getElementById('app');
     if (!Synchro.connecte() && !A.local && Synchro.statut() !== 'session') { racine.replaceChildren(ecranAccueil()); return; }
     let vue = App.vue === 'maintenant' || !ECRANS.has(App.vue) ? 'aujourdhui' : App.vue;
-    const e = { aujourdhui: ecranAujourdhui, plan: ecranPlan, graines: ecranGraines, journal: ecranJournal, plus: ecranPlus, achats: ecranAchats, plantes: ecranPlantes, compte: ecranCompte }[vue]();
-    const onglet = { achats: 'plus', plantes: 'plus', compte: 'plus' }[vue] || vue;
+    const e = { aujourdhui: ecranAujourdhui, plan: ecranPlan, graines: ecranGraines, journal: ecranJournal, plus: ecranPlus, achats: ecranAchats, plantes: ecranPlantes, compte: ecranCompte, bac: ecranBac }[vue]();
+    const onglet = { bac: 'plan', achats: 'plus', plantes: 'plus', compte: 'plus' }[vue] || vue;
     if (vue !== vueAffichee) { scrollTo(0, 0); vueAffichee = vue; }
     racine.replaceChildren(h('div', { class: 'appli ' + (e.classe || '') },
       h('header', { class: 'barre-haut' },
@@ -651,7 +679,7 @@
   async function demarrer() {
     App.rendre = rendre; // l'état et la synchronisation du site appellent App.rendre : ce sont nos écrans qui s'affichent
     A.local = stock.lire('appli:local', false); // les données de démonstration ont pu le changer
-    App.vue = location.hash.slice(1) || 'aujourdhui';
+    App.lireAdresse('aujourdhui');
     App.climat = (App.etat.lieu && stock.lire('climat', null)) || Climat.climatParDefaut();
     App.prev = App.etat.lieu ? stock.lire('previsions', null) : null;
     App.majContexte();

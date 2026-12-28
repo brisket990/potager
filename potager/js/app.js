@@ -37,7 +37,7 @@
   App.plan = (annee = App.etat.annee) => (App.etat.plans[annee] ||= { objets: [] });
 
   // ---------- Climat ----------
-  App.majContexte = () => { App.ctx = Calendrier.contexte(App.climat, App.etat.risque); };
+  App.majContexte = () => { App.ctx = Calendrier.contexte(App.climat, App.etat.risque); App.majAppris(); };
   App.chargerMeteo = async (forcer = false) => {
     if (!App.etat.lieu) { App.climat = Climat.climatParDefaut(); App.prev = null; App.majContexte(); return; }
     try {
@@ -81,6 +81,54 @@
       for (const [, , sens, niveau, note] of App.associations(obj.pid, o.pid)) res.push({ obj: o, sens, niveau, note });
     }
     return res;
+  };
+
+  // Semis, plantation et récolte d'une culture du plan. Avec une date de début choisie (succession), ses propres dates
+  // remplacent toutes les périodes possibles de la plante.
+  App.fenetresDe = (o, objets, annee) => {
+    const p = PLANTES_PAR_ID[o.pid], segs = Calendrier.fenetres(p, App.ctx, annee, App.decalage(o, objets));
+    if (!o.debut || p.per || p.perso) return segs;
+    const debut = U.lireIso(o.debut), fin = App.occupation(o, objets, annee).fin, j = U.ajouterJours;
+    const pose = segs.find((s) => ['pl', 'sd', 'sa'].includes(s.type) && debut >= j(s.debut, -3) && debut <= j(s.fin, 3));
+    const type = pose ? pose.type : p.pl ? 'pl' : 'sd', res = [];
+    const si = type === 'pl' && segs.find((s) => s.type === 'si'), pl = si && segs.find((s) => s.type === 'pl');
+    if (pl) { const d = j(si.debut, Math.round((debut - pl.debut) / U.JOUR)); res.push({ type: 'si', debut: d, fin: j(d, 21) }); }
+    res.push({ type, debut, fin: j(debut, 21) });
+    const d0 = p.dtm[0] + Calendrier.ajustement(App.ctx, p, annee).recolte;
+    const rec = type === 'sa' && p.hvSa ? segs.filter((s) => s.type === 'rec').pop().debut
+      : j(debut, type === 'pl' && !p.dp ? Math.round(d0 / 2) : type === 'sa' && p.dp && !p.hvSa ? d0 + 35 : d0);
+    res.push({ type: 'rec', debut: rec < fin ? rec : fin, fin });
+    return res;
+  };
+
+  // ---------- Emplacements (bacs, pots, abris) ----------
+  App.LIEUX = { bac: 'Bac', pot: 'Pot', serre: 'Serre', tunnel: 'Tunnel', chassis: 'Châssis' };
+  // Nom affiché ; un numéro s'ajoute quand plusieurs emplacements portent le même.
+  App.nomLieu = (o, objets) => {
+    const nom = (x) => x.nom || App.LIEUX[x.t], memes = objets.filter((x) => App.LIEUX[x.t] && nom(x) === nom(o));
+    return nom(o) + (memes.length > 1 ? ` ${memes.indexOf(o) + 1}` : '');
+  };
+  // Retrouve un emplacement par son code d'étiquette (ou l'id de l'objet), d'abord dans le plan de l'année en cours.
+  App.lieuParCode = (ref) => {
+    const an = new Date().getFullYear(), rang = (a) => (a === an ? 0 : a === an + 1 ? 1 : 2 + Math.abs(an - a));
+    for (const annee of Object.keys(App.etat.plans).map(Number).sort((a, b) => rang(a) - rang(b))) {
+      const objets = App.etat.plans[annee].objets, obj = ref && objets.find((o) => App.LIEUX[o.t] && (o.code === ref || o.id === ref));
+      if (obj) return { obj, objets, annee, nom: App.nomLieu(obj, objets) };
+    }
+    return null;
+  };
+  // Le même emplacement dans un autre plan (objets) : même code d'étiquette, sinon même type à la même place.
+  App.memeLieu = (o, objets) => objets.find((q) => q === o) || (o.code && objets.find((q) => q.code === o.code))
+    || objets.find((q) => q.t === o.t && !(q.code && o.code) && Math.hypot(centre(q)[0] - centre(o)[0], centre(q)[1] - centre(o)[1]) < 0.3) || null;
+  // Code imprimé sur l'étiquette d'un emplacement. L'id de l'objet change d'une saison à l'autre, pas ce code : il est
+  // aussi donné au même emplacement (même type, même place) dans les plans des autres années.
+  App.codeLieu = (o) => {
+    if (!o.code) {
+      o.code = U.uid().slice(-8);
+      for (const plan of Object.values(App.etat.plans)) { const q = App.memeLieu(o, plan.objets); if (q) q.code = o.code; }
+      App.sauver();
+    }
+    return o.code;
   };
 
   // Même famille au même endroit dans les 3 années précédentes.
@@ -169,6 +217,78 @@
       PLANTES.push(p);
       PLANTES_PAR_ID[p.id] = p;
     }
+    App.majAppris();
+  };
+
+  // ---------- Dates adaptées au jardin ----------
+  // Le journal dit quand une culture a vraiment été semée ou plantée, et quand la première récolte est arrivée.
+  // L'écart avec les dates calculées sert aux saisons suivantes (Calendrier.ajustement), jamais à la saison en cours.
+  const datesJournal = (pid, type, annee) => App.etat.journal.filter((e) => e.pid === pid && e.type === type && e.date.startsWith(annee + '-')).map((e) => U.lireIso(e.date)).sort((a, b) => a - b);
+  const jours = (a, b) => Math.round((a - b) / U.JOUR);
+
+  // Prévu et réel d'une plante pour une année de récolte : { p, annee, pose, recolte, prevu: [du, au], ecart (jours) }, ou null.
+  App.comparer = (pid, annee) => {
+    const p = PLANTES_PAR_ID[pid];
+    if (!p || p.perso || !App.ctx) return null;
+    const ctx = { ...App.ctx, appris: null }; // les dates de départ, sans ce qui a déjà été appris
+    const recoltes = datesJournal(pid, 'recolte', annee);
+    if (!recoltes.length) return null;
+    const resultat = (pose, recolte, prevu) => ({ p, annee, pose, recolte, prevu, ecart: recolte < prevu[0] ? jours(recolte, prevu[0]) : recolte > prevu[1] ? jours(recolte, prevu[1]) : 0 });
+    if (p.per) {
+      // Vivaces : seulement les fruits, dont l'arrivée se voit ; une aromatique se cueille quand on veut.
+      const s = p.cat === 'fruit' && Calendrier.fenetres(p, ctx, annee, 0).find((x) => x.type === 'rec');
+      return s ? resultat(null, recoltes[0], [U.ajouterJours(s.debut, -7), U.ajouterJours(s.debut, 14)]) : null;
+    }
+    const type = p.dp ? 'plantation' : 'semis';
+    if (p.hvSa) {
+      // Mis en terre à l'automne, récolté l'année d'après.
+      const pose = datesJournal(pid, type, annee - 1).filter((d) => d.getMonth() >= 7).pop();
+      const s = pose && Calendrier.fenetres(p, ctx, annee - 1, 0).filter((x) => x.type === 'rec' && x.debut.getFullYear() === annee).pop();
+      if (s) return resultat(pose, recoltes[0], [s.debut, s.fin]);
+    }
+    // Mis en terre puis récolté la même année : la durée ne se compare bien qu'avant la mi-août (la pousse ralentit ensuite).
+    const pose = datesJournal(pid, type, annee).find((d) => d < new Date(annee, 7, 15));
+    const recolte = pose && recoltes.find((d) => jours(d, pose) >= 10);
+    return recolte && jours(recolte, pose) <= p.dtm[1] + 120 ? resultat(pose, recolte, [U.ajouterJours(pose, p.dtm[0]), U.ajouterJours(pose, p.dtm[1])]) : null;
+  };
+
+  // Jours entre l'ouverture de la période de mise en place et la date notée (0 si c'était avant, sans dépasser la fin).
+  const habitudePose = (p, annee) => {
+    const type = p.pl ? 'pl' : p.sd && !p.si ? 'sd' : null;
+    const entree = type && App.etat.journal.filter((e) => e.pid === p.id && e.type === (type === 'pl' ? 'plantation' : 'semis') && e.date.startsWith(annee + '-')).sort((a, b) => a.date.localeCompare(b.date))[0];
+    if (!entree) return null;
+    const objets = (App.etat.plans[annee] || { objets: [] }).objets, o = objets.find((x) => x.t === 'plante' && x.pid === p.id);
+    const s = Calendrier.fenetres(p, { ...App.ctx, appris: null }, annee, o ? App.decalage(o, objets) : 0).find((x) => x.type === type);
+    const d = U.lireIso(entree.date);
+    return s && d <= U.ajouterJours(s.fin, 45) ? Math.max(0, Math.min(jours(d, s.debut), jours(s.fin, s.debut))) : null;
+  };
+
+  // Recalcule ce que le journal apprend : App.ctx.appris = { pid: { recoltes: [{ annee, ecart }], poses: [{ annee, ecart }] } }.
+  App.majAppris = () => {
+    if (!App.ctx) return;
+    App.ctx.appris = null;
+    if (App.etat.adapter === false) return;
+    const vus = new Map(); // plante → années notées
+    for (const e of App.etat.journal) if (e.pid && e.date && ['semis', 'plantation', 'recolte'].includes(e.type)) vus.set(e.pid, (vus.get(e.pid) || new Set()).add(+e.date.slice(0, 4)));
+    const appris = {};
+    for (const [pid, annees] of vus) {
+      const p = PLANTES_PAR_ID[pid];
+      if (!p || p.perso) continue;
+      const r = { recoltes: [], poses: [] };
+      for (const annee of annees) {
+        const c = App.comparer(pid, annee), pose = p.per ? null : habitudePose(p, annee);
+        if (c) r.recoltes.push({ annee, ecart: c.ecart });
+        if (pose != null) r.poses.push({ annee, ecart: pose });
+      }
+      if (r.recoltes.length || r.poses.length) appris[pid] = r;
+    }
+    App.ctx.appris = appris;
+  };
+  // Phrase affichée à côté des dates d'une plante (null si rien n'a changé pour cette saison).
+  App.texteAppris = (p, annee = App.etat.annee) => {
+    const a = Calendrier.ajustement(App.ctx, p, annee), n = Math.abs(a.recolte);
+    const parts = [n ? `récolte ${n} jours plus ${a.recolte > 0 ? 'tard' : 'tôt'}` : null, a.pose ? `mise en place ${a.pose} jours après le début de la période, comme d'habitude` : null].filter(Boolean);
+    return parts.length ? `Dates adaptées à ton jardin : ${parts.join(', ')} (${a.saisons} saison${a.saisons > 1 ? 's' : ''} au journal).` : null;
   };
 
   // Reconnaît une plante dans une ligne de texte libre (« Tomate cœur de bœuf 2023 »).
@@ -300,7 +420,13 @@
     racine.replaceChildren(colonne, contenu, barre);
   };
 
-  window.addEventListener('hashchange', () => { Synchro.lireLien(); App.vue = location.hash.slice(1) || 'maintenant'; App.rendre(); window.scrollTo(0, 0); });
+  // Adresse « #vue » ou « #vue=précision » (ex. #bac=code, lu sur une étiquette) → App.vue et App.precision.
+  App.lireAdresse = (defaut = 'maintenant') => {
+    const [vue, precision] = location.hash.slice(1).split('=');
+    App.vue = vue || defaut;
+    App.precision = /^[\w-]{1,40}$/.test(precision || '') ? precision : null;
+  };
+  window.addEventListener('hashchange', () => { Synchro.lireLien(); App.lireAdresse(); App.rendre(); window.scrollTo(0, 0); });
 
   // Apparence : null = comme l'appareil, sinon 'light' ou 'dark' (préférence de cet appareil).
   App.theme = () => localStorage.getItem('color-scheme');
@@ -312,7 +438,7 @@
   App.demarrer = async () => {
     // Les « zones dégagées » ne servaient qu'à corriger le LiDAR, abandonné depuis.
     for (const plan of Object.values(App.etat.plans)) plan.objets = plan.objets.filter((o) => o.t !== 'degage');
-    App.vue = location.hash.slice(1) || 'maintenant';
+    App.lireAdresse();
     App.climat = (App.etat.lieu && stock.lire('climat', null)) || Climat.climatParDefaut();
     App.prev = App.etat.lieu ? stock.lire('previsions', null) : null;
     App.majContexte();

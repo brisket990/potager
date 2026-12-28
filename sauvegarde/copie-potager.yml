@@ -1,0 +1,60 @@
+# Copie du potager chaque nuit, dans un dépôt GitHub PRIVÉ (jamais dans celui de l'app, qui est public).
+# Mise en place : voir sauvegarde/LISEZMOI.md du dépôt brisket990/potager.
+name: Copie du potager
+
+on:
+  schedule:
+    - cron: '23 2 * * *' # 3 h 23 en hiver, 4 h 23 en été
+  workflow_dispatch: # bouton « Run workflow » pour une copie tout de suite
+
+permissions:
+  contents: write
+
+concurrency: copie
+
+jobs:
+  copie:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Refuser un dépôt public
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if [ "$(gh api "repos/$GITHUB_REPOSITORY" --jq .private)" != "true" ]; then
+            echo "Ce dépôt n'est pas privé : la copie s'arrête ici."
+            exit 1
+          fi
+
+      - uses: actions/checkout@v7
+
+      - name: Outils du potager
+        uses: actions/checkout@v7
+        with:
+          repository: brisket990/potager
+          path: .outils
+          sparse-checkout: |
+            agent
+            potager/js
+
+      - name: Copier le potager et ses photos
+        env:
+          POTAGER_EMAIL: ${{ secrets.POTAGER_EMAIL }}
+          POTAGER_MOT_DE_PASSE: ${{ secrets.POTAGER_MOT_DE_PASSE }}
+          TZ: Europe/Paris
+        run: node .outils/agent/potager-mcp.mjs sauvegarde . --sans-marque
+
+      - name: Enregistrer la copie
+        run: |
+          git config user.name "Copie du potager"
+          git config user.email "copie@potager.invalid"
+          touch photos/.gitkeep # git refuse d'ajouter un dossier vide
+          git add --all -- photos 'copie-potager-*.json'
+          git diff --cached --quiet || git commit --quiet -m "Copie du $(TZ=Europe/Paris date +%F)"
+          git push --quiet
+
+      - name: Noter le passage dans le potager
+        env:
+          POTAGER_EMAIL: ${{ secrets.POTAGER_EMAIL }}
+          POTAGER_MOT_DE_PASSE: ${{ secrets.POTAGER_MOT_DE_PASSE }}
+        run: node .outils/agent/potager-mcp.mjs sauvegarde . --nom GitHub --marque-seule

@@ -63,14 +63,14 @@ function conseilsMeteo(p, type, mp) {
 function tachesPlan(debut, fin) {
   const res = [];
   const vus = new Set();
-  for (const annee of [debut.getFullYear(), debut.getFullYear() + 1]) {
+  for (const annee of [debut.getFullYear() - 1, debut.getFullYear(), debut.getFullYear() + 1]) { // l'an dernier : ce qui passe l'hiver
     const plan = App.etat.plans[annee];
     if (!plan) continue;
     for (const o of plan.objets) {
       const p = o.t === 'plante' && PP[o.pid];
-      if (!p) continue;
+      if (!p || (p.per && annee < debut.getFullYear())) continue;
       const decal = App.decalage(o, plan.objets);
-      for (const s of Calendrier.fenetres(p, App.ctx, annee, decal)) {
+      for (const s of App.fenetresDe(o, plan.objets, annee)) {
         if (s.fin < debut || s.debut > fin) continue;
         const cle = `${p.id}|${s.type}|${decal}`;
         if (vus.has(cle)) continue;
@@ -453,9 +453,10 @@ outil('noter_journal',
     date: { type: 'string', description: 'AAAA-MM-JJ, aujourd\'hui par défaut.' },
     quantite: { type: 'number' }, unite: { type: 'string', enum: UNITES },
     par: { type: 'string', description: 'Prénom de la personne.' },
+    lieu: { type: 'string', description: 'Facultatif : nom du bac, pot ou abri concerné, comme dans le plan (ex. « Bac 2 »).' },
     photos: { type: 'array', items: { type: 'string' }, description: 'Chemins de photos à joindre (jpg, png, webp).' },
   }, ['type'],
-  async (pg, { type, note = '', plante, date, quantite, unite, par, photos = [] }) => {
+  async (pg, { type, note = '', plante, date, quantite, unite, par, lieu, photos = [] }) => {
     const p = plante ? exigePlante(plante) : null;
     const jour = date && /^\d{4}-\d{2}-\d{2}$/.test(date) ? date : isoDate(aujourdhui());
     await pg.lire();
@@ -465,13 +466,26 @@ outil('noter_journal',
       const e = { id: uid(), date: jour, type, pid: p ? p.id : null, note: note.trim(), photos: cles };
       if (type === 'recolte' && quantite) { e.qte = quantite; e.unite = unite || 'kg'; }
       if (par) e.par = par;
+      const l = lieu ? trouverLieu(lieu) : null;
+      if (l) e.lieu = App.codeLieu(l);
       e.via = 'jardinier'; // déjà dit sur Telegram : la surveillance du journal ne la renvoie pas au groupe
       etat.journal.push(e);
-      return `Noté au journal le ${fmtDateLongue(lireIso(jour))} : ${TYPES_JOURNAL[type]}${p ? ` – ${p.n}` : ''}${e.qte ? ` – ${e.qte} ${e.unite}` : ''}${e.note ? ` – ${e.note}` : ''}${cles.length ? ` (${cles.length} photo(s))` : ''}. [id ${e.id}]`;
+      return `Noté au journal le ${fmtDateLongue(lireIso(jour))} : ${TYPES_JOURNAL[type]}${p ? ` – ${p.n}` : ''}${l ? ` – ${App.lieuParCode(e.lieu).nom}` : lieu ? ` (emplacement « ${lieu} » introuvable dans le plan, non précisé)` : ''}${e.qte ? ` – ${e.qte} ${e.unite}` : ''}${e.note ? ` – ${e.note}` : ''}${cles.length ? ` (${cles.length} photo(s))` : ''}. [id ${e.id}]`;
     });
   });
 
-export const texteEntree = (e) => `${fmtDate(lireIso(e.date))} ${e.date.slice(0, 4)} – ${TYPES_JOURNAL[e.type] || e.type}${e.pid && PP[e.pid] ? ` – ${PP[e.pid].n}` : ''}${e.qte ? ` – ${e.qte} ${e.unite}` : ''}${e.note ? ` – ${e.note}` : ''}${e.par ? ` (par ${e.par})` : ''}${(e.photos || []).length ? ` – ${e.photos.length} photo(s)` : ''}`;
+// Emplacement du plan d'après son nom (« bac 2 »), dans le plan de l'année en cours ou le suivant.
+function trouverLieu(nom) {
+  const an = new Date().getFullYear(), n = U.normaliser(nom);
+  for (const annee of [an, an + 1]) {
+    const objets = (App.etat.plans[annee] || { objets: [] }).objets;
+    const o = objets.find((x) => App.LIEUX[x.t] && U.normaliser(App.nomLieu(x, objets)) === n);
+    if (o) return o;
+  }
+  return null;
+}
+
+export const texteEntree = (e) => `${fmtDate(lireIso(e.date))} ${e.date.slice(0, 4)} – ${TYPES_JOURNAL[e.type] || e.type}${e.pid && PP[e.pid] ? ` – ${PP[e.pid].n}` : ''}${e.lieu && App.lieuParCode(e.lieu) ? ` – ${App.lieuParCode(e.lieu).nom}` : ''}${e.qte ? ` – ${e.qte} ${e.unite}` : ''}${e.note ? ` – ${e.note}` : ''}${e.par ? ` (par ${e.par})` : ''}${(e.photos || []).length ? ` – ${e.photos.length} photo(s)` : ''}`;
 
 outil('lire_journal',
   "Lit le journal du jardin, des plus récentes aux plus anciennes entrées, avec filtres facultatifs. Pour voir les photos d'une entrée : photos_journal.",

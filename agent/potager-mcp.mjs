@@ -6,17 +6,20 @@
  *   node agent/potager-mcp.mjs outil <nom> [json]  lance un outil à la main (essais, scripts)
  *   node agent/potager-mcp.mjs surveiller          alertes du moment, pour une tâche planifiée en mode surveillance
  *   node agent/potager-mcp.mjs journal             nouvelles entrées du journal, pour une tâche planifiée en mode surveillance
+ *   node agent/potager-mcp.mjs sauvegarde <dir>    copie du potager et de ses photos dans un dossier (--nom « où », --sans-marque, --marque-seule)
  *   node agent/potager-mcp.mjs bibliotheque [dir]  (ré)indexe les livres (EPUB, TXT, MD) de ~/potager-livres
  *
  * Aucune dépendance : seulement Node.js 20 ou plus. */
 import { createInterface } from 'node:readline';
 import { randomBytes } from 'node:crypto';
+import { hostname } from 'node:os';
 import { readFileSync, writeFileSync, mkdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { Potager, lireConfig, ecrireConfig, FICHIER_CONFIG, CACHE } from './noyau.mjs';
 import { OUTILS, alertesDuMoment, texteEntree } from './outils.mjs';
 import { texteAlertes } from './alertes.mjs';
 import { indexer, DOSSIER_LIVRES } from './bibliotheque.mjs';
+import { sauvegarder, marquer } from './sauvegarde.mjs';
 
 const VERSION = '1.0.0';
 const CONSIGNES = "Outils du potager familial : l'état réel du jardin (plan, graines, journal), le calendrier et la météo calculés pour son lieu. " +
@@ -157,12 +160,26 @@ async function surveillerJournal() {
   repeter();
 }
 
+// Copie de sauvegarde. « --sans-marque » puis « --marque-seule » : pour ne noter le passage qu'une fois la copie envoyée ailleurs.
+async function sauvegarde(args) {
+  const options = new Set(args.filter((a) => a.startsWith('--') && a !== '--nom')), i = args.indexOf('--nom');
+  const nom = i >= 0 ? args[i + 1] : hostname(), dossier = args.find((a, k) => !a.startsWith('--') && (i < 0 || k !== i + 1));
+  if (!dossier || !nom) throw new Error('Indiquer le dossier : sauvegarde <dossier> [--nom « où »]');
+  if (!options.has('--marque-seule')) {
+    const r = await sauvegarder(pg, dossier);
+    console.log(`Copie faite : ${r.fichier} (${r.journal} entrées au journal, ${r.graines} sachets, ${r.photos} photos dont ${r.nouvelles} nouvelles).`);
+    if (r.manquantes.length) console.log(`${r.manquantes.length} photo(s) pas encore sur le serveur : reprises au prochain passage.`);
+  }
+  if (!options.has('--sans-marque')) await marquer(pg, nom, dossier);
+}
+
 // ---------- Lancement ----------
 const [commande, ...args] = process.argv.slice(2);
 if (!commande) serveurMcp();
 else if (commande === 'inscription') inscription().catch((e) => { console.error('❌ ' + e.message); process.exit(1); });
 else if (commande === 'surveiller') surveiller();
 else if (commande === 'journal') surveillerJournal();
+else if (commande === 'sauvegarde') sauvegarde(args).catch((e) => { console.error('❌ ' + e.message); process.exit(1); });
 else if (commande === 'bibliotheque') {
   try {
     const r = indexer(args[0] || DOSSIER_LIVRES);
@@ -177,6 +194,6 @@ else if (commande === 'outil') {
     .then((t) => console.log(typeof t === 'string' ? t : `${t.texte}\n(${t.images.length} image(s) jointe(s))`))
     .catch((e) => { console.error('❌ ' + e.message); process.exit(1); });
 } else {
-  console.error('Commandes : (aucune) | inscription | outil <nom> [json] | surveiller | journal | bibliotheque [dossier]');
+  console.error('Commandes : (aucune) | inscription | outil <nom> [json] | surveiller | journal | sauvegarde <dossier> | bibliotheque [dossier]');
   process.exit(1);
 }

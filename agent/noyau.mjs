@@ -64,6 +64,9 @@ function chargerApp() {
 export const W = chargerApp();
 export const { App, U, G, Calendrier, Climat, PLANTES, PLANTES_PAR_ID, ASSOCIATIONS, FAMILLES, CATEGORIES } = W;
 
+// Ici, l'enregistrement passe par Potager.modifier (serveur) : rien à écrire sur la machine.
+App.sauver = () => {};
+
 // Saison préparée : à partir d'octobre, l'année suivante (comme l'app).
 export const saisonCourante = () => { const d = new Date(); return d.getFullYear() + (d.getMonth() >= 9 ? 1 : 0); };
 

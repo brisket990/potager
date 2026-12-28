@@ -50,6 +50,23 @@
     return [new Date(a, m1 - 1, j1), new Date(a + (m2 * 100 + j2 < m1 * 100 + j1 ? 1 : 0), m2 - 1, j2)];
   }
 
+  // Ce que le journal des saisons passées change pour une plante (voir App.majAppris), en jours :
+  // { recolte: décalage de la récolte, pose: jours après l'ouverture de la période de mise en place, saisons }.
+  // Prudence : 4 dernières saisons, écart du milieu, dont on ne garde que la moitié après une seule saison notée
+  // (deux tiers après deux…), 30 jours au plus, et rien en dessous de 4 jours.
+  function ajustement(ctx, p, annee) {
+    const a = ctx.appris && ctx.appris[p.id], res = { recolte: 0, pose: 0, saisons: 0 };
+    if (!a) return res;
+    for (const [cle, liste] of [['recolte', a.recoltes], ['pose', a.poses]]) {
+      const l = liste.filter((x) => x.annee < annee).sort((x, y) => y.annee - x.annee).slice(0, 4).map((x) => x.ecart).sort((x, y) => x - y);
+      if (!l.length) continue;
+      const milieu = l.length % 2 ? l[(l.length - 1) / 2] : (l[l.length / 2 - 1] + l[l.length / 2]) / 2;
+      const v = Math.max(-30, Math.min(30, Math.round(milieu * l.length / (l.length + 1))));
+      if (Math.abs(v) >= 4) { res[cle] = v; res.saisons = Math.max(res.saisons, l.length); }
+    }
+    return res;
+  }
+
   // Fenêtres pour une saison (l'année du plan). Peut déborder sur l'année suivante.
   function fenetres(p, ctx, annee, decal = 0) {
     // Plante perso : dates fixes choisies pour ce potager (pas de calcul autour des gelées).
@@ -62,6 +79,7 @@
     const segs = [];
     const recoltes = [];
     const pousse = (type, debut, fin, extra) => { if (debut <= fin) segs.push({ type, debut, fin, ...extra }); };
+    const appris = ajustement(ctx, p, annee).recolte;
 
     if (p.per) {
       if (p.si) pousse('si', sem(DG, p.si[0]), sem(DG, p.si[1]));
@@ -70,10 +88,10 @@
       if (p.sa) pousse('sa', sem(PG, p.sa[0]), sem(PG, p.sa[1]));
       if (p.hv) {
         const base = p.hv.a === 'DG' ? DG : PG;
-        recoltes.push([sem(base, p.hv.w[0]), sem(base, p.hv.w[1])]);
+        recoltes.push([ajouterJours(sem(base, p.hv.w[0]), appris), ajouterJours(sem(base, p.hv.w[1]), appris)]);
       }
     } else {
-      const [d0, d1] = p.dtm;
+      const d0 = Math.max(10, p.dtm[0] + appris), d1 = Math.max(d0, p.dtm[1] + appris);
       const recJ = (p.rec || 2) * 7;
       // Les plantes gélives meurent aux premières gelées : il faut avoir le temps de récolter.
       const limite = p.gel === 'tendre' ? PG : p.gel === 'demi' ? ajouterJours(PG, 21) : null;
@@ -114,7 +132,7 @@
       if (p.sa) {
         const debut = sem(PG, p.sa[0]), fin = sem(PG, p.sa[1]);
         pousse('sa', debut, fin);
-        if (p.hvSa) recoltes.push([sem(DGsuivante, p.hvSa[0]), sem(DGsuivante, p.hvSa[1])]);
+        if (p.hvSa) recoltes.push([ajouterJours(sem(DGsuivante, p.hvSa[0]), appris), ajouterJours(sem(DGsuivante, p.hvSa[1]), appris)]);
         else {
           const pep = p.dp ? 35 : 0; // semis en pépinière puis repiquage
           let finRec = ajouterJours(fin, d1 + pep + recJ);
@@ -168,23 +186,30 @@
 
   // Période où une culture occupe sa place au jardin pendant l'année du plan.
   function occupation(p, ctx, annee, decal = 0, debutForce = null) {
-    if (p.per) return { debut: new Date(annee, 0, 1), fin: new Date(annee, 11, 31), vivace: true };
-    const segs = fenetres(p, ctx, annee, decal);
+    if (p.per) return { debut: debutForce || new Date(annee, 0, 1), fin: new Date(annee, 11, 31), vivace: true };
+    const segs = fenetres(p, ctx, annee, decal), appris = ajustement(ctx, p, annee);
     let debut = debutForce;
+    // Mise en terre d'automne pour une récolte l'année suivante (ail, fève) : en place jusqu'à cette récolte.
+    if (debut && p.hvSa) {
+      const automne = segs.find((s) => s.type === 'sa'), recolte = segs.filter((s) => s.type === 'rec').pop();
+      if (automne && recolte && debut >= ajouterJours(automne.debut, -21) && debut < recolte.debut) return { debut, fin: recolte.fin };
+    }
     if (!debut) {
       const dehors = segs.filter((s) => s.type === 'pl' || s.type === 'sd');
       const choix = dehors.length ? dehors : segs.filter((s) => s.type === 'sa');
       if (!choix.length) return null;
-      debut = choix.reduce((m, s) => (s.debut < m ? s.debut : m), choix[0].debut);
+      const premier = choix.reduce((m, s) => (s.debut < m.debut ? s : m), choix[0]);
+      const habitude = premier.type === 'sa' ? premier.debut : ajouterJours(premier.debut, appris.pose);
+      debut = habitude > premier.fin ? premier.fin : habitude;
     }
     const rec = segs.filter((s) => s.type === 'rec' && s.fin > debut).sort((a, b) => a.debut - b.debut)[0];
     // Pour les cultures semées plusieurs fois (laitue, radis…), un seul semis occupe la place le temps
     // de pousser puis d'être récolté ; les autres (tomate…) produisent jusqu'à la fin de la saison.
-    const unSemis = ajouterJours(debut, (p.dtm ? p.dtm[1] : 90) + (p.rec || 2) * 7);
+    const unSemis = ajouterJours(debut, (p.dtm ? p.dtm[1] + appris.recolte : 90) + (p.rec || 2) * 7);
     let fin = rec ? rec.fin : unSemis;
     if ((p.succ && fin > unSemis) || debutForce) fin = unSemis;
     return { debut, fin };
   }
 
-  window.Calendrier = { ABRIS, TYPES, libelle, couleur, contexte, jourSol, periodeFixe, fenetres, segmentsAnnee, actions, occupation };
+  window.Calendrier = { ABRIS, TYPES, libelle, couleur, contexte, jourSol, periodeFixe, ajustement, fenetres, segmentsAnnee, actions, occupation };
 })();

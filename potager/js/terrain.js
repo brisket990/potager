@@ -254,15 +254,13 @@
   }
 
   // ---------- Où mettre une plante : avis donné dès qu'on la choisit ----------
-  const CONTENANTS = { bac: 'Bac', pot: 'Pot', serre: 'Serre', tunnel: 'Tunnel', chassis: 'Châssis' };
+  const CONTENANTS = App.LIEUX;
   // Verdict dans chaque bac, pot et abri du plan, du plus au moins ensoleillé.
   function lieuxPour(p, annee) {
     const objs = App.plan().objets, tous = objs.filter((o) => CONTENANTS[o.t]);
-    const nomDe = (o) => o.nom || CONTENANTS[o.t];
     return tous.map((o) => {
-      const memes = tous.filter((x) => nomDe(x) === nomDe(o));
       const v = verdictDe(p, { x: o.x, y: o.y, w: o.w, h: o.h, rot: o.rot, t: 'plante', pid: p.id }, objs, annee);
-      return v && { o, nom: nomDe(o) + (memes.length > 1 ? ` ${memes.indexOf(o) + 1}` : ''), niveau: v.niveau, heures: v.moyenne };
+      return v && { o, nom: App.nomLieu(o, objs), niveau: v.niveau, heures: v.moyenne };
     }).filter(Boolean).sort((a, b) => ORDRE_NIVEAU[a.niveau] - ORDRE_NIVEAU[b.niveau] || b.heures - a.heures);
   }
   const ORDRE_NIVEAU = { ok: 0, juste: 1, insuffisant: 2 };
@@ -306,7 +304,7 @@
   function niveauxListe(plantes, annee) {
     const objs = App.plan().objets;
     if (!App.soleil || !objs.some((o) => CONTENANTS[o.t])) return () => null;
-    const base = `${App.soleil.calcule}:${annee}:${App.etat.risque}:` + JSON.stringify(objs.filter((o) => CONTENANTS[o.t]).map((o) => [o.t, o.x, o.y, o.w, o.h, o.rot || 0]));
+    const base = `${App.soleil.calcule}:${annee}:${App.etat.risque}:` + JSON.stringify(App.ctx.appris) + JSON.stringify(objs.filter((o) => CONTENANTS[o.t]).map((o) => [o.t, o.x, o.y, o.w, o.h, o.rot || 0]));
     if (niveauxPlantes.base !== base) { niveauxPlantes.clear(); niveauxPlantes.base = base; }
     return (p) => {
       const cle = p.perso ? p.id + JSON.stringify(p.dates) : p.id;
