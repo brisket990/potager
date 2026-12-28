@@ -39,10 +39,10 @@ PocketBase ne garde pas les mots de passe en clair : personne ne peut « renvoye
 ### Tout de suite, sans e-mail
 
 - **Un compte du potager** : tableau de bord (`https://pb.xothiques.duckdns.org/_/`) → collection `users` → ouvrir la ligne du compte → cocher « Change password » → nouveau mot de passe → Save.
-- **Le compte administrateur du tableau de bord** : dans Coolify → service pocketbase → Terminal, taper soi-même (l'emplacement de `pocketbase` peut varier selon l'image) :
+- **Le compte administrateur du tableau de bord** : dans Coolify → service pocketbase → Terminal, taper soi-même (à la maison : Coolify n'est pas ouvert sur Internet). Garder les apostrophes, 8 caractères minimum ; pas besoin de redémarrer, et les données ne bougent pas :
 
   ```bash
-  /app/pocketbase superuser upsert ton@email.fr "nouveau mot de passe" --dir=/app/pb_data
+  /app/pocketbase superuser upsert 'ton@email.fr' 'nouveau mot de passe' --dir=/app/pb_data
   ```
 
 ### Par e-mail, depuis l'app (à régler une seule fois)
